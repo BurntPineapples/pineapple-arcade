@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="#ecf0f1"/>
+<g transform="translate(256 240)"><polygon points="0,-170 147,-85 147,85 0,170 -147,85 -147,-85" fill="#bdc3c7" opacity=".5"/>
+<polygon points="0,-70 61,-35 61,35 0,70 -61,35 -61,-35" fill="#2c3e50"/>
+<g stroke="#ecf0f1" stroke-width="4"><polygon points="-35,-110 35,-110 61,-75 -61,-75" fill="#e74c3c"/><polygon points="105,-30 140,30 110,55 75,0" fill="#f1c40f"/><polygon points="-105,-30 -140,30 -110,55 -75,0" fill="#3498db"/><polygon points="-61,75 61,75 35,110 -35,110" fill="#2ecc71"/></g></g>
+<text x="256" y="480" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="300" font-size="64" fill="#2c3e50">Hextris</text></svg>

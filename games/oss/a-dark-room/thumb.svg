@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><radialGradient id="f" cx=".5" cy=".62" r=".35"><stop offset="0" stop-color="#ff9a3c" stop-opacity=".55"/><stop offset="1" stop-color="#ff9a3c" stop-opacity="0"/></radialGradient></defs>
+<rect width="512" height="512" fill="#0a0a0a"/><rect width="512" height="512" fill="url(#f)"/>
+<text x="256" y="190" text-anchor="middle" font-family="Georgia,serif" font-size="62" fill="#eee">a dark room</text>
+<g transform="translate(256 330)"><path d="M0-60C20-30 40-15 30 15S-30 25-30 5 -15-25 0-60z" fill="#ff8c2a"/><path d="M0-25C10-10 18 0 12 15S-12 18-12 8 -6-8 0-25z" fill="#ffd27a"/>
+<rect x="-50" y="18" width="100" height="10" rx="4" fill="#5a3a22" transform="rotate(-12)"/><rect x="-50" y="18" width="100" height="10" rx="4" fill="#4a2f1c" transform="rotate(12)"/></g>
+<text x="256" y="430" text-anchor="middle" font-family="Georgia,serif" font-size="22" fill="#888">the fire is dead.</text></svg>

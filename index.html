@@ -107,7 +107,7 @@ dialog input{padding:11px 14px;border-radius:12px;border:1px solid var(--line);b
   </div>
   <div class="pwrap">
     <iframe id="frame" allow="fullscreen; autoplay; gamepad; pointer-lock; clipboard-write" allowfullscreen></iframe>
-    <div class="side"><div class="ad" id="ad-side"><!-- paste a 160-250px-wide ad code here --></div><div class="note">💾 Your progress saves automatically on this device. More like this:</div><div id="related" style="display:contents"></div></div>
+    <div class="side"><div class="ad" id="ad-side"><!-- paste a 160-250px-wide ad code here --></div><div class="note" id="credit" hidden></div><div class="note">💾 Your progress saves automatically on this device. More like this:</div><div id="related" style="display:contents"></div></div>
   </div>
 </div>
 <script src="search.js"></script>
@@ -152,16 +152,17 @@ const shelf = (title, list) => list.length ? `<h2>${title} <small>${list.length}
 
 function render() {
   const q = $('q').value.trim();
-  list = cat === 'all' ? games : cat === 'favorites' ? games.filter(g => favs.has(g.id)) : cat === 'hot' ? games.filter(g => g.hot) : cat === 'noads' ? games.filter(g => !g.ads) : games.filter(g => g.c.includes(cat));
+  list = cat === 'all' ? games : cat === 'favorites' ? games.filter(g => favs.has(g.id)) : cat === 'hot' ? games.filter(g => g.hot) : cat === 'noads' ? games.filter(g => !g.ads) : cat === 'oss' ? games.filter(g => g.oss) : games.filter(g => g.c.includes(cat));
   if (q) list = search(q, list);
   $('shelves').innerHTML = q || cat !== 'all' ? '' :
     shelf('🍍 Pineapple Originals', games.filter(g => g.o)) +
+    shelf('🧩 Open source games', games.filter(g => g.oss)) +
     shelf('▶ Continue playing', recent.map(id => byId[id]).filter(Boolean)) +
     shelf('✨ Suggested for you', suggested()) +
     shelf('★ Favorites', games.filter(g => favs.has(g.id))) +
     shelf('🔥 Popular', games.filter(g => g.hot).sort(() => .5 - Math.random()).slice(0, 24));
   document.querySelectorAll('.rowwrap').forEach(w => w.classList.toggle('fit', w.querySelector('.row').scrollWidth <= w.clientWidth + 4));
-  $('allTitle').innerHTML = (q ? `Results for “${esc(q)}”` : cat === 'all' ? 'All games' : cat === 'noads' ? 'No-ad games' : cat[0].toUpperCase() + cat.slice(1)) + ` <small>${list.length}</small>`;
+  $('allTitle').innerHTML = (q ? `Results for “${esc(q)}”` : cat === 'all' ? 'All games' : cat === 'noads' ? 'No-ad games' : cat === 'oss' ? 'Open-source games' : cat[0].toUpperCase() + cat.slice(1)) + ` <small>${list.length}</small>`;
   $('grid').innerHTML = list.length ? '' : `<div class="empty">Nothing found for “${esc(q)}”. Try fewer words, or <a href="#" onclick="suggest($('q').value);return false" style="color:var(--a)">suggest it</a>.</div>`;
   shown = 0; more();
 }
@@ -176,9 +177,9 @@ new IntersectionObserver(e => e[0].isIntersecting && more(), { rootMargin: '1200
 function chips() {
   const counts = {};
   games.forEach(g => g.c.forEach(c => counts[c] = (counts[c] || 0) + 1));
-  const cats = ['all', 'favorites', 'hot', 'noads', ...Object.keys(counts).filter(c => counts[c] >= 40).sort((a, b) => counts[b] - counts[a])];
+  const cats = ['all', 'favorites', 'hot', 'oss', 'noads', ...Object.keys(counts).filter(c => counts[c] >= 40).sort((a, b) => counts[b] - counts[a])];
   if (!cats.includes(cat)) cat = 'all';
-  $('chips').innerHTML = cats.map(c => `<button class="chip ${c === cat ? 'on' : ''}" data-cat="${c}">${{ all: '🎮 All', favorites: '★ Favorites', hot: '🔥 Popular', noads: '🚫 No ads' }[c] || c.replace('-', ' ')}</button>`).join('');
+  $('chips').innerHTML = cats.map(c => `<button class="chip ${c === cat ? 'on' : ''}" data-cat="${c}">${{ all: '🎮 All', favorites: '★ Favorites', hot: '🔥 Popular', noads: '🚫 No ads', oss: '🧩 Open source' }[c] || c.replace('-', ' ')}</button>`).join('');
 }
 
 function stopTimer() {
@@ -198,7 +199,11 @@ function route() {
   $('ptitle').textContent = g.t; document.title = g.t + ' · Pineapple Arcade';
   if (frame.src !== g.u) { load(g.u); window.goatcounter?.count?.({ path: 'play/' + g.t, title: g.t, event: true }); }
   favBtn();
-  const rel = games.filter(x => x.id !== g.id && x.c.some(c => g.c.includes(c))).sort(() => .5 - Math.random()).slice(0, 12);
+  // open-source licenses ask for credit, so name the author and link the license + source
+  $('credit').hidden = !g.oss;
+  if (g.oss) $('credit').innerHTML = `🧩 Open-source game by ${esc(g.by)} · <a href="${g.src}" target="_blank" rel="noopener" style="color:var(--a)">source & ${esc(g.lic)} license</a>`;
+  const own = g.o || g.oss, pool = games.filter(x => x.id !== g.id && x.c.some(c => g.c.includes(c)));
+  const rel = [...pool.filter(x => own && (x.o || x.oss)), ...pool.filter(x => !(own && (x.o || x.oss))).sort(() => .5 - Math.random())].slice(0, 12);
   $('related').innerHTML = rel.map(card).join('');
 }
 function favBtn() { $('pfav').textContent = favs.has(playing) ? '★ Favorited' : '☆ Favorite'; }
