@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Stunt Ridge</title>
+<style>
+.hud{position:fixed;top:10px;right:58px;display:flex;gap:8px;z-index:9}
+.hud button,.pad button{border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.35);color:#fff;font:700 17px system-ui,sans-serif;border-radius:50%;width:40px;height:40px;cursor:pointer}
+.pad{position:fixed;bottom:16px;display:none;gap:14px;z-index:9}
+.pad button{width:74px;height:74px;font-size:26px;border-radius:22px;background:rgba(255,255,255,.1);touch-action:none}
+.pad button.on{background:rgba(255,210,63,.45)}
+.pad.l{left:16px}.pad.r{right:16px}
+@media (pointer:coarse){.pad{display:flex}}
+.levels{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}
+.lv{padding:10px 0 8px;border-radius:14px;border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.06);color:#fff;font:800 20px system-ui,sans-serif;cursor:pointer}
+.lv small{display:block;font-size:12px;letter-spacing:1px;color:#ffd23f;margin-top:2px;min-height:15px}
+.lv:disabled{opacity:.35;cursor:default}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="hud"><button id="bRestart" title="Restart (R)">↻</button><button id="bMenu" title="Levels (Esc)">☰</button></div>
+<div class="pad l"><button data-k="back">⟲</button><button data-k="fwd">⟳</button></div>
+<div class="pad r"><button data-k="brake">◼</button><button data-k="gas">▲</button></div>
+<script src="../kit.js"></script>
+<script>
+'use strict';
+const cv = document.getElementById('c'), ctx = Kit.canvas(cv);
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+
+// ---------- levels ----------
+// F flat · S smooth slope · H rolling hills · K kicker ramp · G gap · D cliff drop · U steps · B crate stack under the next flat · P checkpoint
+const LEVELS = [
+  { name: 'First Gear', par: 15, pal: 0, ops: [['F', 14], ['H', 24, .8, 2], ['F', 6], ['K', 4, .9], ['S', 5, -.9], ['F', 8], ['P'], ['H', 30, 1.3, 3], ['F', 6], ['S', 10, -2], ['F', 6], ['U', 3, 2.4, .22], ['F', 6], ['S', 12, -3], ['F', 6]] },
+  { name: 'Dune Hopper', par: 15, pal: 1, ops: [['F', 12], ['H', 40, 2, 3], ['F', 6], ['K', 5, 1.3], ['G', 3.5, -1.2], ['S', 8, -1.5], ['F', 6], ['P'], ['H', 30, 1.6, 2], ['F', 4], ['K', 5, 1.4], ['G', 4.5, -1.5], ['S', 8, -2], ['F', 8]] },
+  { name: 'Crate Yard', par: 13, pal: 2, ops: [['F', 12], ['K', 5, 1.4], ['G', 3, -.3], ['B', 6, 1.1], ['D', 1.1], ['F', 8], ['U', 4, 2, .22], ['F', 4], ['S', 8, -.9], ['F', 4], ['P'], ['K', 5, 1.6], ['G', 3, -.2], ['B', 5, 1.4], ['K', 4, .8], ['G', 3, -1.2], ['S', 7, -1.4], ['F', 8]] },
+  { name: 'Big Air', par: 12, pal: 3, ops: [['F', 10], ['S', 12, -1.5], ['F', 4], ['K', 6, 2.1], ['G', 6, -3], ['S', 10, -2.5], ['F', 8], ['P'], ['D', 1.4], ['F', 5], ['D', 1.4], ['F', 8], ['K', 6, 2.2], ['G', 7, -3.5], ['S', 10, -2], ['F', 10]] },
+  { name: 'Switchbacks', par: 18, pal: 0, ops: [['F', 10], ['S', 14, 3.5], ['S', 10, -3.5], ['F', 4], ['H', 36, 2.4, 3], ['F', 4], ['P'], ['S', 12, 4], ['F', 3], ['S', 10, -4], ['H', 20, .55, 4], ['F', 4], ['K', 5, 1.5], ['G', 4, -1.5], ['S', 8, -2], ['F', 8]] },
+  { name: 'Canyon Run', par: 12, pal: 1, ops: [['F', 12], ['K', 5, 1.4], ['G', 4, -1], ['S', 5, -.8], ['F', 4], ['K', 5, 1.4], ['G', 4.5, -1], ['S', 5, -1], ['P'], ['F', 12], ['K', 6, 1.8], ['G', 6, -2.2], ['S', 8, -2], ['F', 4], ['K', 5, 1.4], ['G', 5, -1.6], ['S', 6, -1], ['F', 10]] },
+  { name: 'Stack Attack', par: 16, pal: 2, ops: [['F', 10], ['U', 4, 1.8, .22], ['F', 3], ['K', 4, 1.1], ['G', 3, -.1], ['B', 4, 2], ['D', 1], ['F', 2], ['D', 1], ['F', 6], ['P'], ['F', 6], ['S', 8, -1], ['K', 6, 2], ['G', 4, -.4], ['B', 7, 2.4], ['K', 4, 1], ['G', 4, -2.2], ['S', 8, -2], ['F', 4], ['U', 3, 2, .22], ['F', 8]] },
+  { name: 'The Ridge', par: 27, pal: 3, ops: [['F', 10], ['H', 24, 1.6, 2], ['K', 5, 1.5], ['G', 5, -1.8], ['S', 8, -2], ['F', 4], ['S', 12, 4], ['F', 3], ['K', 4, 1], ['G', 5, -2.6], ['S', 8, -2], ['P'], ['F', 10], ['U', 3, 2, .22], ['F', 6], ['K', 5, 1.4], ['G', 3, -.2], ['B', 6, 1.8], ['D', 1.8], ['F', 6], ['H', 30, 2.2, 3], ['P'], ['F', 4], ['S', 10, -2], ['K', 6, 2.3], ['G', 8, -4], ['S', 12, -3], ['F', 6], ['D', 1.5], ['F', 10]] },
+];
+const PALS = [
+  { sky: ['#ff9a62', '#ff5f8a', '#3b1d5e'], sun: '#ffe08a', far: '#b04a7a', near: '#6a2a63', ground: ['#2e1838', '#140a1a'], edge: '#ffb35c' },
+  { sky: ['#ffe2a1', '#f5a25d', '#b9533e'], sun: '#fff4cc', far: '#d07a4a', near: '#9a4b35', ground: ['#a65a34', '#4d2414'], edge: '#ffd27a' },
+  { sky: ['#9fe6ff', '#5ab0e8', '#2a4f9a'], sun: '#ffffff', far: '#5a86c2', near: '#36589a', ground: ['#3f6b3a', '#1c331a'], edge: '#a8e86a' },
+  { sky: ['#1b1440', '#3a2370', '#ff6aa8'], sun: '#ffd23f', far: '#5a3a95', near: '#3a2470', ground: ['#150d28', '#07040f'], edge: '#5ff2ff' },
+];
+
+let lvl, chunks, crates, cps, finishX, grid, minY;
+const CELL = 2;
+function build(i) {
+  lvl = LEVELS[i]; chunks = []; crates = []; cps = [0];
+  let pts = [[-25, 40], [-25, 0], [0, 0]], x = 0, y = 0;
+  const to = (nx, ny) => { x = nx; y = ny; pts.push([x, y]); };
+  const ops = {
+    F: len => to(x + len, y),
+    S: (len, dy) => { const x0 = x, y0 = y, n = Math.ceil(len / .4); for (let k = 1; k <= n; k++) { const t = k / n; to(x0 + len * t, y0 + dy * (1 - Math.cos(Math.PI * t)) / 2); } },
+    H: (len, amp, n) => { const x0 = x, y0 = y, m = Math.ceil(len / .35); for (let k = 1; k <= m; k++) { const t = k / m; to(x0 + len * t, y0 + amp * Math.sin(Math.PI * n * t) ** 2); } },
+    K: (len, h) => { const x0 = x, y0 = y, m = Math.ceil(len / .3); for (let k = 1; k <= m; k++) { const t = k / m; to(x0 + len * t, y0 + h * t * t); } },
+    G: (w, dy) => { pts.push([x, y - 60]); chunks.push(pts); x += w; y += dy; pts = [[x, y - 60], [x, y]]; },
+    D: h => to(x + .05, y - h),
+    U: (n, w, h) => { for (let k = 0; k < n; k++) { to(x + .05, y + h); to(x + w, y); } },
+    B: (len, h) => { crates.push([x, y - h, len, h]); to(x + len, y); },
+    P: () => cps.push(x),
+  };
+  for (const [op, ...a] of lvl.ops) ops[op](...a);
+  finishX = x + 2; to(x + 30, y); to(x, y + 40); chunks.push(pts);
+  minY = Math.min(...chunks.flat().map(p => p[1]).filter(v => v > -50)) - 6;
+  grid = new Map();
+  for (const ch of chunks) for (let k = 1; k < ch.length; k++) {
+    const [ax, ay] = ch[k - 1], [bx, by] = ch[k], sg = [ax, ay, bx, by];
+    for (let c = Math.floor(Math.min(ax, bx) / CELL); c <= Math.floor(Math.max(ax, bx) / CELL); c++) (grid.get(c) || grid.set(c, []).get(c)).push(sg);
+  }
+}
+function groundY(x) {
+  let best = -1e9;
+  for (const [ax, ay, bx, by] of grid.get(Math.floor(x / CELL)) || [])
+    if (x >= Math.min(ax, bx) && x <= Math.max(ax, bx) && Math.abs(bx - ax) > .01) best = Math.max(best, ay + (by - ay) * (x - ax) / (bx - ax));
+  return best;
+}
+
+// ---------- bike physics: rigid body on two springy wheels ----------
+const GR = 15, KS = 1100, KD = 40, WR = .34, I = .5, MU = 1.4;
+const WHEEL = [[-.62, -.3], [.62, -.3]], HEAD = [-.06, .95], CHEST = [.02, .58];
+function contact(px, py, r) {
+  let best = null;
+  for (let c = Math.floor((px - r) / CELL); c <= Math.floor((px + r) / CELL); c++) for (const [ax, ay, bx, by] of grid.get(c) || []) {
+    const dx = bx - ax, dy = by - ay, t = clamp(((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy), 0, 1);
+    const ex = px - ax - dx * t, ey = py - ay - dy * t, d2 = ex * ex + ey * ey;
+    if (d2 < r * r && (!best || d2 < best.d2)) best = { d2, ex, ey };
+  }
+  if (!best) return null;
+  const d = Math.sqrt(best.d2) || 1e-6;
+  return { pen: r - d, nx: best.ex / d, ny: best.ey / d };
+}
+function newBike(x) {
+  const y = groundY(x), slope = Math.atan2(groundY(x + .6) - groundY(x - .6), 1.2);
+  return { x, y: y + .66, a: slope, vx: 0, vy: 0, w: 0, touch: 2, air: 0, spinAcc: 0, rot: [0, 0], spin: [0, 0], dead: 0 };
+}
+function step(b, inp, dt) {
+  const c = Math.cos(b.a), s = Math.sin(b.a);
+  let fx = -b.vx * .04, fy = -GR, tq = 0, touch = 0;
+  for (let k = 0; k < 2; k++) {
+    const [lx, ly] = WHEEL[k], ox = lx * c - ly * s, oy = lx * s + ly * c;
+    const ct = contact(b.x + ox, b.y + oy, WR);
+    if (!ct) { b.spin[k] *= .999; continue; }
+    touch++;
+    const vwx = b.vx - b.w * oy, vwy = b.vy + b.w * ox;
+    const vn = vwx * ct.nx + vwy * ct.ny, tx = ct.ny, ty = -ct.nx, vt = vwx * tx + vwy * ty;
+    const Fn = Math.max(0, KS * ct.pen - KD * vn);
+    let Ft = -vt * .15;
+    if (!b.dead) {
+      if (k === 0 && inp.gas) Ft += 22 * clamp(1 - vt / 24, 0, 1.2);
+      if (inp.brake) Ft += vt > .3 ? -14 : k === 0 ? -6 * clamp(1 + vt / 5, 0, 1) : 0;
+    }
+    Ft = clamp(Ft, -MU * Fn, MU * Fn);
+    const Fx = ct.nx * Fn + tx * Ft, Fy = ct.ny * Fn + ty * Ft;
+    fx += Fx; fy += Fy; tq += ox * Fy - oy * Fx;
+    b.spin[k] = vt / WR;
+  }
+  if (!touch && inp.gas && !b.dead) b.spin[0] = Math.min(b.spin[0] + 60 * dt, 60);
+  if (!b.dead) tq -= inp.lean * (touch ? 9 : 16);
+  tq -= b.w * (touch ? 1.5 : .3);
+  b.vx += fx * dt; b.vy += fy * dt; b.w += tq / I * dt;
+  b.x += b.vx * dt; b.y += b.vy * dt; b.a += b.w * dt;
+  for (let k = 0; k < 2; k++) b.rot[k] -= b.spin[k] * dt;
+  // flips count while airborne, scored on landing
+  if (touch) {
+    if (b.air > .25 && !b.dead) { const flips = Math.floor((Math.abs(b.spinAcc) + .9) / 6.283); if (flips) onFlip(flips, b.spinAcc > 0); }
+    b.air = 0; b.spinAcc = 0;
+  } else { b.air += dt; b.spinAcc += b.w * dt; }
+  b.touch = touch;
+  if (!b.dead) {
+    for (const [lx, ly, r] of [[...HEAD, .2], [...CHEST, .2]]) if (contact(b.x + lx * c - ly * s, b.y + lx * s + ly * c, r)) return 'crash';
+    if (b.y < minY) return 'crash';
+  }
+}
+
+// ---------- game state ----------
+const save = JSON.parse(localStorage.getItem('po_ridge') || '{"stars":[],"best":[]}');
+let li = 0, bike, run, parts = [], pops = [], state = 'menu', cam = { x: 0, y: 0 }, time = 0;
+const inp = { gas: 0, brake: 0, lean: 0 }, held = {};
+
+function startLevel(i) {
+  li = i; build(i);
+  bike = newBike(-4); run = { t: 0, bonus: 0, flips: 0, cp: 0, crashes: 0 };
+  cam.x = bike.x + 3; cam.y = bike.y + 1; parts = []; pops = [];
+  state = 'play'; Kit.overlay(null);
+}
+function respawn() { bike = newBike(cps[run.cp] - (run.cp ? 0 : 4)); }
+function onFlip(n, back) {
+  run.flips += n; run.bonus += n;
+  pops.push({ text: `${back ? 'Backflip' : 'Frontflip'}${n > 1 ? ' ×' + n : ''}!  −${n}s`, life: 1.4 });
+  Kit.tone(660, .1, 'square', .06); Kit.tone(880, .12, 'square', .06); if (n > 1) Kit.tone(1320, .2, 'square', .05);
+}
+function crash() {
+  bike.dead = 1; run.crashes++;
+  Kit.noise(.4, .3, 700); Kit.tone(180, .4, 'sawtooth', .06, 50);
+  const c = Math.cos(bike.a), s = Math.sin(bike.a);
+  for (let k = 0; k < 26; k++) parts.push({ x: bike.x - .06 * c - .95 * s, y: bike.y - .06 * s + .95 * c, vx: (Math.random() - .5) * 8 + bike.vx * .5, vy: Math.random() * 6, life: 1, c: k % 3 ? '#ffd23f' : '#ff4fa3', sz: .12 });
+  setTimeout(() => { if (state === 'play') respawn(); }, 1100);
+}
+function finish() {
+  state = 'done';
+  const t = Math.max(0, run.t - run.bonus), stars = t <= lvl.par ? 3 : t <= lvl.par * 1.3 ? 2 : 1;
+  const prevBest = save.best[li];
+  save.stars[li] = Math.max(save.stars[li] || 0, stars);
+  if (prevBest === undefined || t < prevBest) save.best[li] = +t.toFixed(2);
+  localStorage.setItem('po_ridge', JSON.stringify(save));
+  Kit.tone(523, .12, 'triangle', .1); setTimeout(() => Kit.tone(659, .12, 'triangle', .1), 120); setTimeout(() => Kit.tone(784, .25, 'triangle', .1), 240);
+  const next = li + 1 < LEVELS.length;
+  Kit.overlay(`<h1>${lvl.name}</h1><p class="big">${t.toFixed(2)}s</p>
+    <p style="font-size:30px;letter-spacing:4px;margin:4px 0;color:#ffd23f">${'★'.repeat(stars)}<span style="color:#4a4170">${'★'.repeat(3 - stars)}</span></p>
+    <p>${run.flips} flip${run.flips === 1 ? '' : 's'} · ${run.crashes} crash${run.crashes === 1 ? '' : 'es'}${prevBest !== undefined && t < prevBest ? ' · 🏆 new best' : ''}</p>
+    <p class="dim">3 stars: ${lvl.par}s or faster · each flip takes 1s off</p>
+    ${next ? '<button class="kit-btn" data-act="next">Next level</button>' : '<p>🏁 You beat every level!</p>'}
+    <button class="kit-btn alt" data-act="retry">Retry</button><button class="kit-btn alt" data-act="menu">Levels</button>`,
+    { next: () => startLevel(li + 1), retry: () => startLevel(li), menu });
+}
+function menu() {
+  state = 'menu';
+  const btns = LEVELS.map((L, i) => {
+    const open = i === 0 || save.stars[i - 1];
+    return `<button class="lv" data-act="l${i}" ${open ? '' : 'disabled'}>${open ? i + 1 : '🔒'}<small>${'★'.repeat(save.stars[i] || 0)}</small></button>`;
+  }).join('');
+  const h = {}; LEVELS.forEach((_, i) => h['l' + i] = () => startLevel(i));
+  Kit.overlay(`<h1>Stunt Ridge</h1><p>Ride to the flag as fast as you can. Land flips to knock a second off your time each.</p>
+    <p><kbd>↑</kbd> gas · <kbd>↓</kbd> brake · <kbd>←</kbd> <kbd>→</kbd> lean · <kbd>R</kbd> restart</p><div class="levels">${btns}</div>`, h);
+}
+
+function update(dt) {
+  if (state !== 'play') return;
+  const sub = 10, h = dt / sub;
+  for (let k = 0; k < sub; k++) if (step(bike, inp, h) === 'crash') { crash(); break; }
+  if (!bike.dead) {
+    run.t += dt;
+    while (run.cp + 1 < cps.length && bike.x > cps[run.cp + 1]) { run.cp++; Kit.tone(880, .15, 'sine', .08); pops.push({ text: 'Checkpoint', life: 1 }); }
+    if (bike.x > finishX) return finish();
+    if (inp.gas && bike.touch && Math.random() < .5) { const c = Math.cos(bike.a), s = Math.sin(bike.a); parts.push({ x: bike.x - .62 * c + .3 * s - .3, y: bike.y - .62 * s - .3 * c - .3, vx: -2 - Math.random() * 2, vy: Math.random() * 1.5, life: .6, c: PALS[lvl.pal].edge, sz: .1 }); }
+  }
+  cam.x += (bike.x + clamp(bike.vx * .35, -2, 4) + 2 - cam.x) * Math.min(1, dt * 4);
+  cam.y += (bike.y + 1 - cam.y) * Math.min(1, dt * 4);
+}
+
+// ---------- drawing ----------
+let W, H, Z;
+const sx = x => (x - cam.x) * Z + W / 2, sy = y => H * .55 - (y - cam.y) * Z;
+function hills(par, amp, base, color, seed) {
+  ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(0, H);
+  for (let px = 0; px <= W + 8; px += 8) {
+    const wx = cam.x * par + (px - W / 2) / Z;
+    const hy = base + amp * (Math.sin(wx * .11 + seed) * .6 + Math.sin(wx * .27 + seed * 2) * .3 + Math.sin(wx * .6 + seed * 3) * .1);
+    ctx.lineTo(px, H * .55 - (hy - cam.y * par * .4) * Z * .6);
+  }
+  ctx.lineTo(W, H); ctx.fill();
+}
+function draw() {
+  W = cv.W; H = cv.H; Z = clamp(Math.min(H / 9.5, W / 15), 26, 80);
+  const pal = PALS[lvl ? lvl.pal : 0];
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, pal.sky[2]); g.addColorStop(.55, pal.sky[1]); g.addColorStop(1, pal.sky[0]);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = pal.sun; ctx.globalAlpha = .9; ctx.beginPath(); ctx.arc(W * .72 - cam.x * .5 % 40, H * .28, Math.min(W, H) * .09, 0, 6.283); ctx.fill(); ctx.globalAlpha = 1;
+  hills(.15, 5, 3, pal.far, 1.3);
+  hills(.35, 3.5, .5, pal.near, 4.1);
+  if (!lvl) return;
+  // crates under platforms
+  const s = 0.9;
+  for (const [cx, cy, len, h] of crates) {
+    const cols = Math.max(1, Math.round(len / s)), rows = Math.max(1, Math.round(h / s)), cw = len / cols, rh = h / rows;
+    for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+      const x0 = sx(cx + i * cw), y0 = sy(cy + (j + 1) * rh), w = cw * Z, hh = rh * Z;
+      ctx.fillStyle = (i + j) & 1 ? '#c98a4b' : '#bb7d40'; ctx.fillRect(x0, y0, w, hh);
+      ctx.strokeStyle = '#7a4a22'; ctx.lineWidth = Math.max(1.5, Z * .06); ctx.strokeRect(x0 + ctx.lineWidth / 2, y0 + ctx.lineWidth / 2, w - ctx.lineWidth, hh - ctx.lineWidth);
+      ctx.beginPath(); ctx.moveTo(x0 + w * .12, y0 + hh * .12); ctx.lineTo(x0 + w * .88, y0 + hh * .88); ctx.stroke();
+    }
+  }
+  for (const ch of chunks) {
+    ctx.beginPath(); ctx.moveTo(sx(ch[0][0]), sy(ch[0][1]));
+    for (const [x, y] of ch) ctx.lineTo(sx(x), sy(y));
+    ctx.lineTo(sx(ch[ch.length - 1][0]), H + 10); ctx.lineTo(sx(ch[0][0]), H + 10); ctx.closePath();
+    const gg = ctx.createLinearGradient(0, sy(cam.y + 2), 0, H);
+    gg.addColorStop(0, pal.ground[0]); gg.addColorStop(1, pal.ground[1]);
+    ctx.fillStyle = gg; ctx.fill();
+    ctx.strokeStyle = pal.edge; ctx.lineWidth = Z * .16; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.beginPath();
+    for (let k = 1; k < ch.length; k++) {
+      const [ax, ay] = ch[k - 1], [bx, by] = ch[k];
+      if (Math.abs(by - ay) > Math.abs(bx - ax) * 4) continue; // walls get no grass
+      ctx.moveTo(sx(ax), sy(ay)); ctx.lineTo(sx(bx), sy(by));
+    }
+    ctx.stroke();
+  }
+  // checkpoints and finish
+  cps.forEach((x, i) => { if (i) flag(x, i <= run.cp ? '#7dff8a' : '#ffd23f'); });
+  finishFlag(finishX);
+  drawBike(bike);
+  for (const p of parts) { ctx.globalAlpha = clamp(p.life, 0, 1); ctx.fillStyle = p.c; const z = p.sz * Z; ctx.fillRect(sx(p.x) - z / 2, sy(p.y) - z / 2, z, z); }
+  ctx.globalAlpha = 1;
+  if (state === 'menu') return;
+  // HUD
+  ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 6;
+  ctx.font = '800 15px system-ui,sans-serif'; ctx.fillText(`LEVEL ${li + 1} · ${lvl.name.toUpperCase()}`, 16, 28);
+  ctx.font = '800 34px system-ui,sans-serif'; ctx.fillText(Math.max(0, run.t - run.bonus).toFixed(1) + 's', 16, 64);
+  ctx.textAlign = 'center';
+  pops.forEach((p, i) => { ctx.globalAlpha = clamp(p.life, 0, 1); ctx.font = '800 28px system-ui,sans-serif'; ctx.fillStyle = '#ffd23f'; ctx.fillText(p.text, W / 2, H * .25 - i * 34 - (1.4 - p.life) * 20); });
+  ctx.globalAlpha = 1;
+  if (bike.dead) { ctx.font = '900 44px system-ui,sans-serif'; ctx.fillStyle = '#ff4fa3'; ctx.fillText('CRASH!', W / 2, H * .4); }
+  ctx.shadowBlur = 0;
+}
+function flag(x, color) {
+  const y = groundY(x), bx = sx(x), by = sy(y), h = 2.2 * Z;
+  ctx.strokeStyle = '#eee'; ctx.lineWidth = Math.max(2, Z * .06); ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx, by - h); ctx.stroke();
+  ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(bx, by - h); ctx.lineTo(bx + Z * .9, by - h + Z * .3 + Math.sin(time * 6) * Z * .05); ctx.lineTo(bx, by - h + Z * .6); ctx.fill();
+}
+function finishFlag(x) {
+  const y = groundY(x), bx = sx(x), by = sy(y), h = 3.4 * Z, q = Z * .32;
+  ctx.fillStyle = '#eee'; ctx.fillRect(bx - Z * .06, by - h, Z * .12, h);
+  for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) { ctx.fillStyle = (i + j) & 1 ? '#111' : '#fff'; ctx.fillRect(bx + i * q, by - h + j * q + Math.sin(time * 5 + i * .7) * Z * .05, q, q); }
+}
+function drawBike(b) {
+  ctx.save(); ctx.translate(sx(b.x), sy(b.y)); ctx.rotate(-b.a); ctx.scale(Z, -Z);
+  const lw = 1 / Z;
+  // wheels
+  WHEEL.forEach(([x, y], k) => {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(b.rot[k]);
+    ctx.fillStyle = '#16141c'; ctx.beginPath(); ctx.arc(0, 0, WR, 0, 6.283); ctx.fill();
+    ctx.strokeStyle = '#3a3646'; ctx.lineWidth = .05; ctx.beginPath(); ctx.arc(0, 0, WR - .05, 0, 6.283); ctx.stroke();
+    ctx.strokeStyle = '#c9ccd6'; ctx.lineWidth = 2.2 * lw; ctx.beginPath(); ctx.arc(0, 0, .22, 0, 6.283);
+    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * .22, Math.sin(a) * .22); }
+    ctx.stroke(); ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(0, 0, .05, 0, 6.283); ctx.fill();
+    ctx.restore();
+  });
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#8a8fa0'; ctx.lineWidth = .07;
+  ctx.beginPath(); ctx.moveTo(-.62, -.3); ctx.lineTo(-.05, -.02); ctx.moveTo(.62, -.3); ctx.lineTo(.4, .34); ctx.stroke(); // swingarm + fork
+  ctx.fillStyle = '#ff4fa3'; ctx.beginPath(); // body
+  [[-.62, .16], [-.38, .26], [-.05, .24], [.2, .34], [.46, .32], [.42, .14], [.15, .02], [-.2, -.04], [-.45, .06]].forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#2a1f3d'; ctx.fillRect(-.4, .22, .38, .07); // seat
+  ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(.47, .24, .045, 0, 6.283); ctx.fill(); // headlight
+  // rider (leans with input)
+  const lean = b.dead ? 0 : inp.lean * .1, hip = [-.2, .36], sh = [.02 + lean, .8], bar = [.4, .5];
+  ctx.strokeStyle = '#2b2b38'; ctx.lineWidth = .13;
+  ctx.beginPath(); ctx.moveTo(...hip); ctx.lineTo(.08, .22); ctx.lineTo(-.02, .03); ctx.stroke(); // leg
+  ctx.strokeStyle = '#3d6bff'; ctx.lineWidth = .16; ctx.beginPath(); ctx.moveTo(...hip); ctx.lineTo(...sh); ctx.stroke(); // torso
+  ctx.lineWidth = .09; ctx.beginPath(); ctx.moveTo(...sh); ctx.lineTo(sh[0] + .2, .58); ctx.lineTo(...bar); ctx.stroke(); // arm
+  ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(sh[0] + .04, sh[1] + .17, .15, 0, 6.283); ctx.fill(); // helmet
+  ctx.fillStyle = '#1b2440'; ctx.beginPath(); ctx.ellipse(sh[0] + .11, sh[1] + .16, .07, .05, 0, 0, 6.283); ctx.fill(); // visor
+  ctx.restore();
+}
+
+// ---------- loop & input ----------
+let last = 0;
+function frame(t) {
+  const dt = Math.min((t - last) / 1000, 1 / 30); last = t; time += dt;
+  inp.gas = held.gas ? 1 : 0; inp.brake = held.brake ? 1 : 0; inp.lean = (held.fwd ? 1 : 0) - (held.back ? 1 : 0);
+  update(dt);
+  for (const p of parts) { p.vy -= 12 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; }
+  parts = parts.filter(p => p.life > 0);
+  for (const p of pops) p.life -= dt; pops = pops.filter(p => p.life > 0);
+  if (state === 'menu' && !lvl) { build(0); bike = newBike(-4); run = { t: 0, bonus: 0, cp: 0 }; cam.x = 8; cam.y = 1; }
+  if (state === 'menu') cam.x += dt * 3;
+  draw();
+  requestAnimationFrame(frame);
+}
+const KEYS = { ArrowUp: 'gas', w: 'gas', W: 'gas', ArrowDown: 'brake', s: 'brake', S: 'brake', ArrowLeft: 'back', a: 'back', A: 'back', ArrowRight: 'fwd', d: 'fwd', D: 'fwd' };
+addEventListener('keydown', e => {
+  if (KEYS[e.key]) { held[KEYS[e.key]] = 1; e.preventDefault(); }
+  if ((e.key === 'r' || e.key === 'R') && (state === 'play' || state === 'done')) startLevel(li);
+  if (e.key === 'Escape') state === 'menu' && lvl && run.t ? (state = 'play', Kit.overlay(null)) : menu();
+  if (e.key === 'Enter' && state === 'done') li + 1 < LEVELS.length ? startLevel(li + 1) : menu();
+});
+addEventListener('keyup', e => { if (KEYS[e.key]) held[KEYS[e.key]] = 0; });
+addEventListener('blur', () => { for (const k in held) held[k] = 0; if (state === 'play') menu(); });
+document.querySelectorAll('.pad button').forEach(b => {
+  const on = e => { e.preventDefault(); held[b.dataset.k] = 1; b.classList.add('on'); }, off = () => { held[b.dataset.k] = 0; b.classList.remove('on'); };
+  b.addEventListener('pointerdown', on); for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, off);
+});
+document.getElementById('bRestart').onclick = e => { e.currentTarget.blur(); if (lvl && state !== 'menu') startLevel(li); };
+document.getElementById('bMenu').onclick = e => { e.currentTarget.blur(); menu(); };
+menu();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

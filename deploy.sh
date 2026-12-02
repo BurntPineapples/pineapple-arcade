@@ -3,6 +3,6 @@
 set -e
 cd "$(dirname "$0")"
 out=$(mktemp -d)
-cp -r index.html search.js games.json sw.js thumbs ads.txt "$out"
+cp -r index.html search.js games.json sw.js thumbs games ads.txt "$out"
 PATH="/e/tools/node-v22.23.5-win-x64:$PATH" /e/tools/wrangler/node_modules/.bin/wrangler pages deploy "$out" \
   --project-name pineapplearcade --branch main --commit-dirty=true

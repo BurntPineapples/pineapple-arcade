@@ -155,6 +155,7 @@ function render() {
   list = cat === 'all' ? games : cat === 'favorites' ? games.filter(g => favs.has(g.id)) : cat === 'hot' ? games.filter(g => g.hot) : cat === 'noads' ? games.filter(g => !g.ads) : games.filter(g => g.c.includes(cat));
   if (q) list = search(q, list);
   $('shelves').innerHTML = q || cat !== 'all' ? '' :
+    shelf('🍍 Pineapple Originals', games.filter(g => g.o)) +
     shelf('▶ Continue playing', recent.map(id => byId[id]).filter(Boolean)) +
     shelf('✨ Suggested for you', suggested()) +
     shelf('★ Favorites', games.filter(g => favs.has(g.id))) +

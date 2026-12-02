@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" font-family="system-ui,Segoe UI,sans-serif" font-weight="900" text-anchor="middle">
+<defs><radialGradient id="s" cx=".5" cy="0" r="1"><stop offset="0" stop-color="#2a1550"/><stop offset=".8" stop-color="#0b0716"/></radialGradient></defs>
+<rect width="512" height="512" fill="url(#s)"/>
+<rect x="36" y="36" width="440" height="440" rx="30" fill="#1a1236"/>
+<g fill="#ffffff" fill-opacity=".05"><rect x="56" y="56" width="92" height="92" rx="16"/><rect x="364" y="364" width="92" height="92" rx="16"/><rect x="56" y="364" width="92" height="92" rx="16"/></g>
+<rect x="160" y="56" width="92" height="92" rx="16" fill="#3b3474"/><text x="206" y="120" font-size="44" fill="#fff">2</text>
+<rect x="262" y="56" width="92" height="92" rx="16" fill="#2f8fd6"/><text x="308" y="120" font-size="44" fill="#fff">8</text>
+<rect x="364" y="56" width="92" height="92" rx="16" fill="#1fb0a3"/><text x="410" y="120" font-size="40" fill="#fff">16</text>
+<rect x="56" y="158" width="92" height="92" rx="16" fill="#4c3f94"/><text x="102" y="222" font-size="44" fill="#fff">4</text>
+<rect x="160" y="158" width="194" height="194" rx="22" fill="#ff3f9e" style="filter:drop-shadow(0 0 18px #ff3f9e)"/><text x="257" y="285" font-size="78" fill="#fff">2048</text>
+<rect x="364" y="158" width="92" height="92" rx="16" fill="#36c46a"/><text x="410" y="220" font-size="38" fill="#fff">32</text>
+<rect x="56" y="260" width="92" height="92" rx="16" fill="#f2c230"/><text x="102" y="320" font-size="32" fill="#fff">128</text>
+<rect x="364" y="260" width="92" height="92" rx="16" fill="#93cc35"/><text x="410" y="322" font-size="38" fill="#fff">64</text>
+<rect x="160" y="364" width="92" height="92" rx="16" fill="#ff9f2e"/><text x="206" y="424" font-size="32" fill="#fff">256</text>
+<rect x="262" y="364" width="92" height="92" rx="16" fill="#ff733d"/><text x="308" y="424" font-size="32" fill="#fff">512</text>
+</svg>

@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Block Bloom</title>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="../kit.js"></script>
+<script>
+'use strict';
+const cv = document.getElementById('c'), ctx = Kit.canvas(cv);
+const N = 8;
+const COLORS = ['#ff4fa3', '#ffd23f', '#38d6ff', '#7dff8a', '#b46bff', '#ff8a3d', '#4f7dff'];
+const BASE = [
+  [[0, 0]], [[0, 0], [0, 1]], [[0, 0], [0, 1], [0, 2]], [[0, 0], [0, 1], [0, 2], [0, 3]], [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4]],
+  [[0, 0], [0, 1], [1, 0], [1, 1]], [[0, 0], [0, 1], [0, 2], [1, 0], [1, 1], [1, 2], [2, 0], [2, 1], [2, 2]],
+  [[0, 0], [1, 0], [1, 1]], [[0, 0], [1, 0], [2, 0], [2, 1], [2, 2]], [[0, 0], [1, 0], [2, 0], [2, 1]],
+  [[0, 0], [0, 1], [0, 2], [1, 1]], [[0, 1], [0, 2], [1, 0], [1, 1]], [[0, 0], [1, 1]],
+];
+// every rotation of every base shape, deduplicated
+const SHAPES = (() => {
+  const seen = new Set(), out = [];
+  const norm = s => { const r0 = Math.min(...s.map(p => p[0])), c0 = Math.min(...s.map(p => p[1])); return s.map(([r, c]) => [r - r0, c - c0]).sort((a, b) => a[0] - b[0] || a[1] - b[1]); };
+  for (const b of BASE) { let s = b; for (let k = 0; k < 4; k++) { s = norm(s.map(([r, c]) => [c, -r])); const key = JSON.stringify(s); if (!seen.has(key)) { seen.add(key); out.push(s); } } }
+  return out;
+})();
+const big = s => s.length >= 5;
+
+let grid, tray, score, combo, clearing = [], parts = [], pops = [], drag = null, over = false;
+let W, H, B, cs, bx, by, ty, slotW;
+
+function fits(s, r, c) { return s.every(([dr, dc]) => { const rr = r + dr, cc = c + dc; return rr >= 0 && rr < N && cc >= 0 && cc < N && !grid[rr][cc]; }); }
+function fitsAnywhere(s) { for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (fits(s, r, c)) return true; return false; }
+function newTray() {
+  for (let tries = 0; tries < 12; tries++) {
+    tray = [0, 1, 2].map(() => { let s; do s = SHAPES[Math.random() * SHAPES.length | 0]; while (big(s) && Math.random() < .5); return { s, color: COLORS[Math.random() * COLORS.length | 0] }; });
+    if (tray.some(p => fitsAnywhere(p.s))) return;
+  }
+}
+function newGame() { grid = Array.from({ length: N }, () => Array(N).fill(null)); score = 0; combo = 0; over = false; newTray(); save(); Kit.overlay(null); }
+function save() { localStorage.setItem('po_bloom', JSON.stringify({ grid, tray, score, combo })); }
+
+function layout() {
+  W = cv.W; H = cv.H;
+  B = Math.min(W * .92, H * .62, 520); cs = B / N; bx = (W - B) / 2; by = Math.max(70, (H - B - B * .38 - 40) / 2 + 40);
+  ty = by + B + 24; slotW = B / 3;
+}
+
+function place(p, r, c) {
+  for (const [dr, dc] of p.s) grid[r + dr][c + dc] = p.color;
+  let gained = p.s.length;
+  const rows = [], cols = [];
+  for (let i = 0; i < N; i++) { if (grid[i].every(Boolean)) rows.push(i); if (grid.every(row => row[i])) cols.push(i); }
+  const lines = rows.length + cols.length;
+  if (lines) {
+    combo++;
+    const pts = lines * 10 * lines * combo; gained += pts;
+    const cellsGone = new Set();
+    for (const i of rows) for (let j = 0; j < N; j++) cellsGone.add(i * N + j);
+    for (const j of cols) for (let i = 0; i < N; i++) cellsGone.add(i * N + j);
+    for (const k of cellsGone) {
+      const i = k / N | 0, j = k % N, col = grid[i][j];
+      clearing.push({ i, j, col, t: 0 });
+      for (let q = 0; q < 3; q++) parts.push({ x: bx + (j + .5) * cs, y: by + (i + .5) * cs, vx: (Math.random() - .5) * 320, vy: (Math.random() - .8) * 320, life: .7, c: col });
+      grid[i][j] = null;
+    }
+    pops.push({ text: (lines > 1 ? lines + ' lines! ' : '') + (combo > 1 ? `Combo ×${combo}  ` : '') + '+' + pts, x: bx + B / 2, y: by + (rows.length ? (rows[0] + .5) * cs : B / 2), life: 1.2 });
+    [523, 659, 784, 1047].slice(0, Math.min(4, lines + 1)).forEach((f, k) => setTimeout(() => Kit.tone(f * (1 + (combo - 1) * .06), .16, 'triangle', .09), k * 70));
+  } else { combo = 0; Kit.tone(180, .07, 'triangle', .1); }
+  score += gained;
+  Kit.best('bloom', score);
+  if (tray.every(t => !t)) newTray();
+  save();
+  if (!tray.some(t => t && fitsAnywhere(t.s))) setTimeout(gameOver, 500);
+}
+function gameOver() {
+  over = true; const best = Kit.best('bloom', score);
+  Kit.tone(220, .5, 'sawtooth', .05, 70);
+  localStorage.removeItem('po_bloom');
+  Kit.overlay(`<h1>No room left</h1><p class="big">${score}</p><p>${score >= best ? '🏆 Best score!' : 'Best: ' + best}</p><button class="kit-btn" data-act="go">Play again</button>`, { go: newGame });
+}
+
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+function block(x, y, s, color, alpha = 1) {
+  ctx.globalAlpha = alpha;
+  const g = ctx.createLinearGradient(x, y, x, y + s);
+  g.addColorStop(0, color); g.addColorStop(1, shade(color, -.35));
+  rr(x + s * .04, y + s * .04, s * .92, s * .92, s * .18); ctx.fillStyle = g; ctx.fill();
+  rr(x + s * .14, y + s * .1, s * .72, s * .22, s * .1); ctx.fillStyle = 'rgba(255,255,255,.28)'; ctx.fill();
+  ctx.globalAlpha = 1;
+}
+function shade(hex, k) {
+  const n = parseInt(hex.slice(1), 16), f = v => Math.round(Math.max(0, Math.min(255, v + v * k)));
+  return `rgb(${f(n >> 16)},${f(n >> 8 & 255)},${f(n & 255)})`;
+}
+function trayCell(i, p) { const w = Math.max(...p.s.map(q => q[1])) + 1, h = Math.max(...p.s.map(q => q[0])) + 1, ts = Math.min(cs * .55, slotW * .8 / Math.max(w, h)); return { ts, x: bx + slotW * (i + .5) - w * ts / 2, y: ty + B * .19 - h * ts / 2, w, h }; }
+function dropTarget() {
+  if (!drag) return null;
+  const p = drag.p, w = Math.max(...p.s.map(q => q[1])) + 1, h = Math.max(...p.s.map(q => q[0])) + 1;
+  const x = drag.x - w * cs / 2, y = drag.y - h * cs / 2 - drag.lift;
+  const r = Math.round((y - by) / cs), c = Math.round((x - bx) / cs);
+  return { r, c, ok: fits(p.s, r, c), x, y };
+}
+
+function draw(dt) {
+  layout();
+  const g = ctx.createRadialGradient(W / 2, 0, 0, W / 2, 0, Math.max(W, H));
+  g.addColorStop(0, '#2a1550'); g.addColorStop(.7, '#0b0716'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.font = `900 ${Math.min(40, B * .09)}px system-ui,sans-serif`;
+  ctx.fillText(score, W / 2, by - 22);
+  ctx.font = '700 12px system-ui,sans-serif'; ctx.fillStyle = '#a89fd0'; ctx.fillText(`BEST ${Kit.best('bloom') || 0}`, W / 2, by - 6);
+  rr(bx - 8, by - 8, B + 16, B + 16, 18); ctx.fillStyle = '#1a1236'; ctx.fill();
+  const tgt = dropTarget();
+  // which lines would clear if dropped here
+  let hot = null;
+  if (tgt && tgt.ok) {
+    const tmp = grid.map(r => r.slice()); for (const [dr, dc] of drag.p.s) tmp[tgt.r + dr][tgt.c + dc] = 1;
+    hot = { rows: [], cols: [] }; for (let i = 0; i < N; i++) { if (tmp[i].every(Boolean)) hot.rows.push(i); if (tmp.every(r => r[i])) hot.cols.push(i); }
+  }
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+    const x = bx + j * cs, y = by + i * cs, v = grid[i][j];
+    if (v) block(x, y, cs, (hot && (hot.rows.includes(i) || hot.cols.includes(j))) ? drag.p.color : v);
+    else { rr(x + cs * .06, y + cs * .06, cs * .88, cs * .88, cs * .16); ctx.fillStyle = 'rgba(255,255,255,.045)'; ctx.fill(); }
+  }
+  if (tgt && tgt.ok) for (const [dr, dc] of drag.p.s) block(bx + (tgt.c + dc) * cs, by + (tgt.r + dr) * cs, cs, drag.p.color, .35);
+  for (const c of clearing) { c.t += dt; const k = c.t / .35; const s = cs * (1 - k * .6); block(bx + c.j * cs + (cs - s) / 2, by + c.i * cs + (cs - s) / 2, s, k < .3 ? '#ffffff' : c.col, 1 - k); }
+  clearing = clearing.filter(c => c.t < .35);
+  tray.forEach((p, i) => {
+    if (!p || (drag && drag.i === i)) return;
+    const t = trayCell(i, p), dim = fitsAnywhere(p.s) ? 1 : .3;
+    for (const [dr, dc] of p.s) block(t.x + dc * t.ts, t.y + dr * t.ts, t.ts, p.color, dim);
+  });
+  if (drag) for (const [dr, dc] of drag.p.s) block(tgt.x + dc * cs, tgt.y + dr * cs, cs, drag.p.color, .95);
+  for (const p of parts) { p.vy += 700 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; ctx.globalAlpha = Math.max(0, p.life / .7); ctx.fillStyle = p.c; ctx.fillRect(p.x - 4, p.y - 4, 8, 8); }
+  parts = parts.filter(p => p.life > 0); ctx.globalAlpha = 1;
+  for (const p of pops) { p.life -= dt; ctx.globalAlpha = Math.min(1, p.life * 2); ctx.font = `900 ${Math.min(30, B * .065)}px system-ui,sans-serif`; ctx.fillStyle = '#ffd23f'; ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.lineWidth = 5; const y = p.y - (1.2 - p.life) * 40; ctx.strokeText(p.text, p.x, y); ctx.fillText(p.text, p.x, y); }
+  pops = pops.filter(p => p.life > 0); ctx.globalAlpha = 1;
+}
+
+cv.addEventListener('pointerdown', e => {
+  if (over) return;
+  layout();
+  tray.forEach((p, i) => {
+    if (!p) return; const t = trayCell(i, p);
+    if (e.clientX > bx + slotW * i && e.clientX < bx + slotW * (i + 1) && e.clientY > ty - 10 && e.clientY < ty + B * .4) {
+      drag = { p, i, x: e.clientX, y: e.clientY, lift: e.pointerType === 'mouse' ? 0 : cs * 1.6 };
+      cv.setPointerCapture(e.pointerId); Kit.tone(400, .04, 'triangle', .05);
+    }
+  });
+});
+cv.addEventListener('pointermove', e => { if (drag) { drag.x = e.clientX; drag.y = e.clientY; } });
+cv.addEventListener('pointerup', () => {
+  if (!drag) return;
+  const t = dropTarget(), d = drag; drag = null;
+  if (t.ok) { tray[d.i] = null; place(d.p, t.r, t.c); } else Kit.tone(140, .06, 'square', .04);
+});
+cv.addEventListener('pointercancel', () => drag = null);
+
+let last = 0;
+function frame(t) { const dt = Math.min((t - last) / 1000, 1 / 30); last = t; draw(dt); requestAnimationFrame(frame); }
+const saved = JSON.parse(localStorage.getItem('po_bloom') || 'null');
+if (saved && saved.grid?.length === N) { ({ grid, tray, score, combo } = saved); if (tray.every(t => !t)) newTray(); }
+else newGame();
+if (!saved) Kit.overlay(`<h1>Block Bloom</h1><p>Drag pieces onto the board. Fill a whole row or column to clear it. Clear lines on back-to-back moves for combos.</p><p class="dim">Your board is saved if you leave.</p><button class="kit-btn" data-act="go">Play</button>`, { go: () => Kit.overlay(null) });
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
