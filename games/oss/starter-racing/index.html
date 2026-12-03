@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+	<title>Racing</title>
+	<style>
+		body { margin: 0; overflow: hidden; background: #000; }
+		canvas { display: block; touch-action: none; }
+		.corner-link {
+			position: absolute;
+			color: #1f2430;
+			font: 400 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+			text-decoration: none;
+			background: rgba(255,255,255,0.92);
+			padding: 9px 18px;
+			border-radius: 999px;
+			border: 1px solid rgba(0,0,0,0.06);
+			box-shadow: 0 4px 14px rgba(0,0,0,0.18);
+			backdrop-filter: blur(12px);
+			-webkit-backdrop-filter: blur(12px);
+			z-index: 20;
+			transition: background 0.15s;
+		}
+		.corner-link:hover { background: #fff; }
+		#editor-link { bottom: 12px; right: 12px; }
+		#github-link { top: 12px; right: 12px; padding: 8px; line-height: 0; }
+		#github-link svg { display: block; width: 20px; height: 20px; }
+	</style>
+	
+</head>
+<body>
+	
+	
+	<script type="module" src="js/bundle.js"></script>
+</body>
+</html>

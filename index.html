@@ -115,7 +115,7 @@ dialog input{padding:11px 14px;border-radius:12px;border:1px solid var(--line);b
 const $ = id => document.getElementById(id);
 let frame = $('frame');
 // fresh iframe per load so games never add entries to the browser's back history
-function load(url) { const f = frame.cloneNode(); f.src = url; frame.replaceWith(f); frame = f; }
+function load(url) { const f = frame.cloneNode(); f.onload = () => f.focus(); f.src = url; frame.replaceWith(f); frame = f; } // focus so arrow keys/space reach the game, not the page
 const store = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem('pa_' + k)) ?? d } catch { return d } },
   set: (k, v) => localStorage.setItem('pa_' + k, JSON.stringify(v))
