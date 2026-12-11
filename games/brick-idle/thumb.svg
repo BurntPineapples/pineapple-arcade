@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" font-family="system-ui,Segoe UI,sans-serif" font-weight="900" text-anchor="middle">
+<rect width="512" height="512" fill="#1d1440"/>
+<g>
+<rect x="40" y="130" width="100" height="40" fill="hsl(10,70%,60%)"/><rect x="146" y="130" width="100" height="40" fill="hsl(30,70%,60%)"/><rect x="252" y="130" width="100" height="40" fill="hsl(50,70%,60%)"/><rect x="358" y="130" width="100" height="40" fill="hsl(80,70%,55%)"/>
+<rect x="40" y="176" width="100" height="40" fill="hsl(150,70%,50%)"/><rect x="252" y="176" width="100" height="40" fill="hsl(190,70%,55%)"/><rect x="358" y="176" width="100" height="40" fill="hsl(220,70%,60%)"/>
+<rect x="146" y="222" width="100" height="40" fill="hsl(260,70%,62%)"/><rect x="358" y="222" width="100" height="40" fill="hsl(300,70%,60%)"/>
+</g>
+<circle cx="200" cy="360" r="14" fill="#ffd23f"/><circle cx="300" cy="300" r="14" fill="#ff4fa3"/><circle cx="120" cy="420" r="14" fill="#5cf2ff"/><circle cx="380" cy="400" r="20" fill="#b48cff"/><circle cx="250" cy="450" r="14" fill="#ffd23f"/>
+<text x="308" y="90" font-size="56" fill="#fff" textLength="350" lengthAdjust="spacingAndGlyphs">BRICK IDLE</text>
+</svg>

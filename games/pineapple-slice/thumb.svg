@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" font-family="system-ui,Segoe UI,sans-serif" font-weight="900" text-anchor="middle">
+<rect width="512" height="512" fill="#5a3418"/><g fill="#633a1c"><rect y="70" width="512" height="70"/><rect y="210" width="512" height="70"/><rect y="350" width="512" height="70"/></g>
+<circle cx="150" cy="330" r="60" fill="#ffd23f" opacity=".35"/><circle cx="380" cy="300" r="40" fill="#ff4f6a" opacity=".35"/>
+<text x="190" y="300" font-size="150" font-family="Segoe UI Emoji,Noto Color Emoji,Apple Color Emoji,sans-serif" transform="rotate(-18 190 250)">🍍</text>
+<text x="370" y="250" font-size="100" font-family="Segoe UI Emoji,Noto Color Emoji,Apple Color Emoji,sans-serif">🍉</text>
+<path d="M60 380 L460 150" stroke="#fff" stroke-width="10" stroke-linecap="round" opacity=".9"/>
+<text x="308" y="100" font-size="56" fill="#ffd23f" textLength="350" lengthAdjust="spacingAndGlyphs">PINEAPPLE SLICE</text>
+</svg>

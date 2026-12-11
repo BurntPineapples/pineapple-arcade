@@ -7,5 +7,5 @@
 <rect x="176" y="330" width="160" height="40" fill="hsl(240,75%,58%)"/><rect x="184" y="290" width="150" height="40" fill="hsl(270,75%,52%)"/>
 <rect x="184" y="250" width="140" height="40" fill="hsl(300,75%,58%)"/><rect x="194" y="210" width="130" height="40" fill="hsl(330,75%,52%)"/>
 <rect x="60" y="150" width="130" height="40" fill="hsl(0,75%,58%)"/>
-<text x="256" y="100" font-size="70" fill="#fff">SKY STACK</text>
+<text x="308" y="100" font-size="56" fill="#fff" textLength="350" lengthAdjust="spacingAndGlyphs">SKY STACK</text>
 </svg>

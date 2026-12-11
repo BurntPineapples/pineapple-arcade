@@ -5,5 +5,5 @@
 <g fill="#e9eef7"><rect x="250" y="380" width="12" height="70"/><rect x="128" y="200" width="12" height="70" transform="rotate(70 134 235)"/><rect x="370" y="160" width="12" height="70" transform="rotate(-120 376 195)"/></g>
 <path d="M240 470l16-30 16 30z" fill="#ff4fa3"/>
 <rect x="400" y="320" width="22" height="22" fill="#5cf2ff" transform="rotate(45 411 331)"/>
-<text x="256" y="78" font-size="62" fill="#fff">DART SPIN</text>
+<text x="308" y="78" font-size="56" fill="#fff" textLength="350" lengthAdjust="spacingAndGlyphs">DART SPIN</text>
 </svg>

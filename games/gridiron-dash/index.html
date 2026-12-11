@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Gridiron Dash</title>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="../kit.js"></script>
+<script>
+'use strict';
+const cv = document.getElementById('c'), ctx = Kit.canvas(cv);
+// World units are yards. x: 0..53 across, y: 0 = your goal line, 100 = the end zone you attack.
+const FW = 53.3, REC_SPD = 9.2, QB_SPD = 7.2, BALL_SPD = 24, CATCH_R = 1.6, TACKLE_R = 1.15;
+const ROUTES = [
+  [[0, 28]],                     // go
+  [[0, 5], [10, 15], [16, 26]],  // slant
+  [[0, 10], [14, 10]],           // out
+  [[0, 12], [-8, 30]],           // post
+  [[0, 13], [0, 10]],            // curl (stops)
+  [[0, 3], [12, 6], [22, 7]],    // drag
+];
+
+let state = 'menu', phase, los, marker, down, score, tds, qb, recs, defs, ball, carrier, msg, msgT, camY, keys = {}, ptr = null, playT, plays, shake;
+
+const scale = () => Math.min(cv.W / (FW + 6), 16);
+const ox = () => (cv.W - FW * scale()) / 2;
+const sx = x => ox() + x * scale();
+const sy = y => cv.H * .68 - (y - camY) * scale();
+const wx = px => (px - ox()) / scale();
+const wy = py => camY + (cv.H * .68 - py) / scale();
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+function moveToward(p, tx, ty, spd, dt) { const dx = tx - p.x, dy = ty - p.y, d = Math.hypot(dx, dy); if (d < 1e-3) { p.vx = p.vy = 0; return; } const s = Math.min(spd, d / dt); p.vx = dx / d * s; p.vy = dy / d * s; p.x += p.vx * dt; p.y += p.vy * dt; }
+
+function newGame() { score = 0; tds = 0; plays = 0; newDrive(); }
+function newDrive() { los = 25; marker = 35; down = 1; setupPlay(); }
+function setupPlay() {
+  phase = 'pre'; playT = 0; ball = null; carrier = null;
+  qb = { x: FW / 2, y: los - 4, vx: 0, vy: 0, n: 7 };
+  const xs = [6, FW / 2 - 9, FW - 6];
+  const pool = ROUTES.slice().sort(() => Math.random() - .5);
+  recs = xs.map((x, i) => {
+    const flip = x > FW / 2 ? -1 : 1;
+    return { x, y: los, vx: 0, vy: 0, n: [80, 88, 11][i], route: pool[i].map(([dx, dy]) => ({ x: Math.max(2, Math.min(FW - 2, x + dx * flip)), y: los + dy })), wp: 0 };
+  });
+  const lvl = Math.min(tds, 8), dspd = 7.4 + lvl * .25;
+  defs = recs.map((r, i) => ({ x: r.x + (Math.random() - .5) * 2, y: los + 5 + Math.random() * 3, vx: 0, vy: 0, role: 'cover', mark: r, spd: dspd }));
+  defs.push({ x: FW / 2, y: los + 17, vx: 0, vy: 0, role: 'safety', spd: dspd + .3 });
+  defs.push({ x: FW / 2 + 2, y: los + 1, vx: 0, vy: 0, role: 'rush', delay: Math.max(1.1, 2.3 - lvl * .12), spd: 6.6 + lvl * .2 });
+  if (lvl >= 3) defs.push({ x: FW / 2 - 4, y: los + 1, vx: 0, vy: 0, role: 'rush', delay: 2.6 - Math.min(.8, lvl * .08), spd: 6.4 + lvl * .15 });
+  if (lvl >= 5) defs.push({ x: FW / 2, y: los + 9, vx: 0, vy: 0, role: 'spy', spd: dspd });
+  camY = los + 6;
+}
+
+function say(text, t = 1.3) { msg = text; msgT = t; }
+function snap() { if (phase !== 'pre') return; phase = 'qb'; playT = 0; plays++; Kit.tone(330, .06, 'square', .06); Kit.tone(440, .06, 'square', .05); }
+
+function leadTarget(r) {
+  let tx = r.x, ty = r.y;
+  for (let i = 0; i < 3; i++) { const t = Math.hypot(tx - qb.x, ty - qb.y) / BALL_SPD; tx = r.x + r.vx * t; ty = r.y + r.vy * t; }
+  return { x: tx, y: ty };
+}
+function throwTo(tx, ty) {
+  if (phase !== 'qb' || qb.y > los) return;
+  const d = Math.hypot(tx - qb.x, ty - qb.y);
+  ball = { x0: qb.x, y0: qb.y, tx, ty, t: 0, dur: Math.max(.25, d / BALL_SPD), x: qb.x, y: qb.y };
+  phase = 'air'; Kit.tone(600, .15, 'triangle', .06, 300);
+}
+function land() {
+  const spot = { x: ball.tx, y: ball.ty };
+  let r = null, rd = 1e9, d = null, dd = 1e9;
+  for (const p of recs) { const k = dist(p, spot); if (k < rd) { rd = k; r = p; } }
+  for (const p of defs) { const k = dist(p, spot); if (k < dd) { dd = k; d = p; } }
+  ball = null;
+  if (dd < CATCH_R && dd < rd) { Kit.noise(.4, .2, 900); shake = 8; return over('Intercepted!'); }
+  if (rd < CATCH_R) { carrier = r; phase = 'run'; Kit.tone(880, .1, 'sine', .08); say('Caught!', .7); return; }
+  Kit.tone(200, .2, 'square', .04); endPlay(los, 'Incomplete');
+}
+function endPlay(y, why) {
+  phase = 'dead';
+  const gain = Math.round(y - los);
+  if (y >= 100) { score += 7; tds++; say('🏈 TOUCHDOWN! +7', 1.8); [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => Kit.tone(f, .16, 'triangle', .09), i * 110)); setTimeout(() => { if (state === 'play') newDrive(); }, 1700); return; }
+  if (y <= 0) return over('Safety!');
+  los = Math.max(1, Math.round(y));
+  if (los >= marker) { down = 1; marker = Math.min(100, los + 10); say((why ? why + ' · ' : '') + (gain > 0 ? '+' + gain + ' yds · ' : '') + 'FIRST DOWN!'); Kit.tone(700, .12, 'square', .05); }
+  else if (++down > 4) return over('Turnover on downs');
+  else say(why ? why + (gain ? ` (${gain > 0 ? '+' : ''}${gain})` : '') : (gain >= 0 ? '+' : '') + gain + ' yds');
+  setTimeout(() => { if (state === 'play') setupPlay(); }, 1200);
+}
+function over(why) {
+  phase = 'dead'; state = 'over'; say(why, 3);
+  const best = Kit.best('gridiron', score);
+  setTimeout(() => Kit.overlay(`<h1>${why}</h1><p class="big">${score}</p><p>${tds} touchdown${tds === 1 ? '' : 's'} · ${score >= best ? '🏆 New best!' : 'Best: ' + best}</p><button class="kit-btn" data-act="go">New drive</button><p class="dim"><kbd>Space</kbd> to retry</p>`, { go: start }), 900);
+}
+
+function inputDir(p) {
+  let dx = (keys.ArrowRight || keys.d || keys.D ? 1 : 0) - (keys.ArrowLeft || keys.a || keys.A ? 1 : 0);
+  let dy = (keys.ArrowUp || keys.w || keys.W ? 1 : 0) - (keys.ArrowDown || keys.s || keys.S ? 1 : 0);
+  if (!dx && !dy && ptr && p) { const tx = wx(ptr.x), ty = wy(ptr.y); if (Math.hypot(tx - p.x, ty - p.y) > .6) { dx = tx - p.x; dy = ty - p.y; } }
+  const m = Math.hypot(dx, dy); return m ? { x: dx / m, y: dy / m } : null;
+}
+
+function update(dt) {
+  msgT = Math.max(0, (msgT || 0) - dt); shake = Math.max(0, (shake || 0) * .85);
+  if (state !== 'play' || phase === 'pre' || phase === 'dead') return;
+  playT += dt;
+  // receivers run routes until the catch
+  for (const r of recs) {
+    if (r === carrier) continue;
+    const w = r.route[r.wp];
+    if (w) { moveToward(r, w.x, w.y, REC_SPD, dt); if (Math.hypot(w.x - r.x, w.y - r.y) < .3) r.wp++; }
+    else if (r.route.length > 1 && r.route[r.route.length - 1].y < r.route[r.route.length - 2].y) { r.vx = r.vy = 0; } // curl: sit down
+    else { const a = r.route[r.route.length - 1], b = r.route[r.route.length - 2] || { x: a.x, y: los }; const dx = a.x - b.x, dy = a.y - b.y, m = Math.hypot(dx, dy) || 1; r.vx = dx / m * REC_SPD; r.vy = dy / m * REC_SPD; r.x += r.vx * dt; r.y += r.vy * dt; }
+    r.x = Math.max(.5, Math.min(FW - .5, r.x));
+  }
+  if (phase === 'qb') {
+    const d = inputDir(null); // QB only moves with keys (pointer is for throwing)
+    if (d) { qb.vx = d.x * QB_SPD; qb.vy = d.y * QB_SPD; qb.x += qb.vx * dt; qb.y += qb.vy * dt; } else qb.vx = qb.vy = 0;
+    qb.x = Math.max(.5, Math.min(FW - .5, qb.x));
+    if (qb.y > los + .5) { carrier = qb; phase = 'run'; say('QB run!', .7); }
+  }
+  if (phase === 'air') {
+    ball.t += dt; const k = Math.min(1, ball.t / ball.dur);
+    ball.x = ball.x0 + (ball.tx - ball.x0) * k; ball.y = ball.y0 + (ball.ty - ball.y0) * k; ball.h = Math.sin(k * Math.PI) * Math.min(6, ball.dur * 5);
+    if (k >= 1) land();
+  }
+  if (phase === 'run') {
+    const d = inputDir(carrier) || { x: 0, y: 1 }; // no input = keep running upfield
+    const spd = carrier === qb ? QB_SPD + .8 : REC_SPD;
+    carrier.vx = d.x * spd; carrier.vy = d.y * spd; carrier.x += carrier.vx * dt; carrier.y += carrier.vy * dt;
+    if (carrier.y >= 100) return endPlay(100);
+    if (carrier.x < 0 || carrier.x > FW) return endPlay(carrier.y, 'Out of bounds');
+  }
+  // defense
+  for (const p of defs) {
+    let tx, ty, spd = p.spd;
+    if (phase === 'run') { tx = carrier.x + carrier.vx * .35; ty = carrier.y + carrier.vy * .35; }
+    else if (phase === 'air') { tx = ball.tx; ty = ball.ty; spd *= p.role === 'rush' ? .4 : 1; }
+    else if (p.role === 'cover') { tx = p.mark.x + p.mark.vx * .25; ty = p.mark.y + 1.5 + p.mark.vy * .25; spd *= .93; }
+    else if (p.role === 'safety') { const deep = recs.reduce((a, b) => b.y > a.y ? b : a); tx = (deep.x + FW / 2) / 2; ty = Math.max(deep.y + 5, los + 12); }
+    else if (p.role === 'spy') { tx = qb.x; ty = los + 6; }
+    else { if (playT < p.delay) { tx = p.x; ty = p.y; } else { tx = qb.x; ty = qb.y; } }
+    moveToward(p, tx, ty, spd, dt);
+    if (phase === 'qb' && dist(p, qb) < TACKLE_R) { Kit.noise(.3, .2, 700); shake = 8; return endPlay(qb.y, 'SACKED'); }
+    if (phase === 'run' && dist(p, carrier) < TACKLE_R) { Kit.noise(.25, .18, 900); shake = 6; return endPlay(carrier.y, 'Tackled'); }
+  }
+  // camera follows the action
+  const focus = phase === 'run' ? carrier.y : phase === 'air' ? ball.y : los + 6;
+  camY += (focus - camY) * Math.min(1, dt * 4);
+}
+
+function player(p, fill, ring, label) {
+  const x = sx(p.x), y = sy(p.y), r = Math.max(9, scale() * .75);
+  ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(x + 2, y + 3, r, r * .7, 0, 0, 6.3); ctx.fill();
+  ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.3); ctx.fill();
+  ctx.strokeStyle = ring; ctx.lineWidth = 2.5; ctx.stroke();
+  if (label) { ctx.fillStyle = '#1a0b1a'; ctx.font = `800 ${Math.round(r * .95)}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(label, x, y + 1); }
+}
+function draw() {
+  const W = cv.W, H = cv.H, s = scale();
+  ctx.fillStyle = '#1f5a2c'; ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake);
+  for (let y = -10; y < 110; y += 5) { ctx.fillStyle = (y / 5) % 2 ? '#2a7a3b' : '#2f8542'; ctx.fillRect(sx(0), sy(y + 5), FW * s, 5 * s); }
+  // end zones
+  ctx.fillStyle = '#ff4fa3'; ctx.fillRect(sx(0), sy(110), FW * s, 10 * s);
+  ctx.fillStyle = '#3b3474'; ctx.fillRect(sx(0), sy(0), FW * s, 10 * s);
+  ctx.save(); ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.font = `900 ${Math.round(s * 5)}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('🍍 PINEAPPLES', sx(FW / 2), sy(105)); ctx.restore();
+  ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 2;
+  for (let y = 0; y <= 100; y += 5) { ctx.beginPath(); ctx.moveTo(sx(0), sy(y)); ctx.lineTo(sx(FW), sy(y)); ctx.stroke(); }
+  ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.font = `800 ${Math.round(s * 1.6)}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (let y = 10; y < 100; y += 10) { const n = y <= 50 ? y : 100 - y; ctx.fillText(n, sx(5), sy(y)); ctx.fillText(n, sx(FW - 5), sy(y)); }
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 4; ctx.strokeRect(sx(0), sy(110), FW * s, 120 * s);
+  // line of scrimmage + first down line
+  if (state !== 'menu') {
+    ctx.lineWidth = 3; ctx.strokeStyle = '#5cb8ff'; ctx.beginPath(); ctx.moveTo(sx(0), sy(los)); ctx.lineTo(sx(FW), sy(los)); ctx.stroke();
+    if (marker < 100) { ctx.strokeStyle = '#ffd23f'; ctx.beginPath(); ctx.moveTo(sx(0), sy(marker)); ctx.lineTo(sx(FW), sy(marker)); ctx.stroke(); }
+  }
+  // route previews before the snap
+  if (phase === 'pre' && state === 'play') {
+    ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.lineWidth = 2;
+    for (const r of recs) { ctx.beginPath(); ctx.moveTo(sx(r.x), sy(r.y)); for (const w of r.route) ctx.lineTo(sx(w.x), sy(w.y)); ctx.stroke(); }
+    ctx.setLineDash([]);
+  }
+  if (recs) {
+    for (const p of defs) player(p, '#ff4fa3', '#7a1747', '');
+    for (const r of recs) player(r, '#ffd23f', r === carrier ? '#fff' : '#8a5a00', r.n);
+    player(qb, '#ffd23f', carrier === qb ? '#fff' : '#8a5a00', qb.n);
+    const holder = phase === 'run' ? carrier : (phase === 'qb' || phase === 'pre') ? qb : null;
+    const drawBall = (x, y, h) => { ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(sx(x), sy(y), 5, 3, 0, 0, 6.3); ctx.fill(); ctx.fillStyle = '#8a4b1f'; ctx.beginPath(); ctx.ellipse(sx(x), sy(y) - h * s, 7, 4.5, -.5, 0, 6.3); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(sx(x) - 2, sy(y) - h * s - 1); ctx.lineTo(sx(x) + 2, sy(y) - h * s + 1); ctx.stroke(); };
+    if (ball) { ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.beginPath(); ctx.arc(sx(ball.tx), sy(ball.ty), CATCH_R * s, 0, 6.3); ctx.stroke(); drawBall(ball.x, ball.y, ball.h || 0); }
+    else if (holder) drawBall(holder.x + .7, holder.y + .3, 0);
+  }
+  ctx.restore();
+  if (state === 'menu') return;
+  // scoreboard
+  ctx.fillStyle = 'rgba(10,6,22,.82)'; ctx.fillRect(0, 0, W, 50);
+  ctx.fillStyle = '#ffd23f'; ctx.font = '900 26px system-ui'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText('🍍 ' + score, 14, 26);
+  const ord = ['', '1st', '2nd', '3rd', '4th'][Math.min(4, down)], togo = marker >= 100 ? 'Goal' : marker - los;
+  const spot = los <= 50 ? 'OWN ' + los : 'OPP ' + (100 - los);
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = '800 18px system-ui'; ctx.fillText(`${ord} & ${togo}  ·  ${spot}`, W / 2, 26);
+  ctx.textAlign = 'right'; ctx.font = '700 14px system-ui'; ctx.fillStyle = '#a59fc6'; ctx.fillText(`TD ${tds} · BEST ${Kit.best('gridiron') || 0}`, W - 60, 26);
+  if (phase === 'pre' && state === 'play') { ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.font = '800 17px system-ui'; ctx.fillText('Tap or press Space to snap', W / 2, H - 30); }
+  if (phase === 'qb') { ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.font = '700 14px system-ui'; ctx.fillText('Tap a receiver (or 1 2 3) to pass · arrows to scramble', W / 2, H - 26); }
+  if (msgT > 0) { ctx.globalAlpha = Math.min(1, msgT * 2); ctx.textAlign = 'center'; ctx.font = '900 34px system-ui'; ctx.fillStyle = '#fff'; ctx.strokeStyle = '#1a0b1a'; ctx.lineWidth = 6; ctx.strokeText(msg, W / 2, H * .32); ctx.fillText(msg, W / 2, H * .32); ctx.globalAlpha = 1; }
+}
+
+function tapAt(px, py) {
+  if (state !== 'play') return;
+  if (phase === 'pre') return snap();
+  if (phase !== 'qb') return;
+  const tx = wx(px), ty = wy(py);
+  // tapping on/near a receiver auto-leads him; tapping open grass throws to that exact spot
+  let best = null, bd = 3.2;
+  for (const r of recs) { const d = Math.hypot(r.x - tx, r.y - ty); if (d < bd) { bd = d; best = r; } }
+  const t = best ? leadTarget(best) : { x: tx, y: ty };
+  throwTo(t.x, t.y);
+}
+addEventListener('pointerdown', e => { ptr = { x: e.clientX, y: e.clientY }; tapAt(e.clientX, e.clientY); });
+addEventListener('pointermove', e => { if (ptr) ptr = { x: e.clientX, y: e.clientY }; });
+addEventListener('pointerup', () => { ptr = null; });
+addEventListener('keydown', e => {
+  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(e.key)) e.preventDefault();
+  if (e.key === ' ' || e.key === 'Enter') { if (state === 'play') snap(); else if (state === 'menu' || Kit.overlayOpen()) start(); return; }
+  if (state === 'play' && phase === 'qb' && '123'.includes(e.key)) { const t = leadTarget(recs[+e.key - 1]); throwTo(t.x, t.y); return; }
+  keys[e.key] = true;
+});
+addEventListener('keyup', e => { keys[e.key] = false; });
+
+let lt = performance.now();
+function loop(now) { const dt = Math.min(.033, (now - lt) / 1000); lt = now; update(dt); draw(); requestAnimationFrame(loop); }
+function start() { Kit.overlay(null); keys = {}; newGame(); state = 'play'; }
+function menu() {
+  state = 'menu'; los = 25; marker = 35; down = 1; camY = 40; setupPlay();
+  Kit.overlay(`<h1>Gridiron Dash</h1><p>One endless drive. Snap with <kbd>Space</kbd> or a tap, then tap a receiver (or press <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>) to throw. Tap open grass to throw to that spot.</p><p>After the catch, steer with the arrows or hold your finger where you want to run. Get 10 yards in 4 downs. Every touchdown makes the defense tougher. An interception ends the game.</p><button class="kit-btn" data-act="go">Kick off</button><p class="dim">Best: ${Kit.best('gridiron') || 0}</p>`, { go: start });
+}
+menu(); requestAnimationFrame(loop);
+</script>
+</body>
+</html>
