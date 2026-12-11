@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Dart Spin</title>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="../kit.js"></script>
+<script>
+'use strict';
+const cv = document.getElementById('c'), ctx = Kit.canvas(cv);
+const DART_LEN = 70, GAP = 0.17; // radians two darts must be apart
+
+let stage, ang, spin, darts, toThrow, flying, gems, parts, state = 'menu', score, shake, t, wob, bounce, pattern, boss, hitFlash;
+
+// each stage gets its own spin pattern; every 5th stage is a "boss" target with darts already stuck in it
+function makePattern(s) {
+  const base = 1.6 + Math.min(2.2, s * .12);
+  const kind = s < 3 ? 0 : (s * 7) % 4;
+  return tt => {
+    if (kind === 0) return base;
+    if (kind === 1) return base * (1 + .8 * Math.sin(tt * 1.3));             // speeds up and slows down
+    if (kind === 2) return (Math.sin(tt * .9) > 0 ? 1 : -1.2) * base;      // flips direction
+    return base * (Math.sin(tt * 2.1) * 1.6 + .4);                         // wobbly back-and-forth
+  };
+}
+function setupStage(s) {
+  stage = s; boss = s % 5 === 0; ang = 0; t = 0;
+  pattern = makePattern(s);
+  darts = []; flying = null; gems = []; wob = 0;
+  toThrow = Math.min(12, 5 + Math.floor(s / 2)) + (boss ? 2 : 0);
+  const pre = boss ? 3 + Math.floor(s / 5) : (s > 2 ? Math.floor(Math.random() * Math.min(4, s / 2)) : 0);
+  for (let i = 0; i < pre; i++) darts.push({ a: (i / pre) * Math.PI * 2 + Math.random() * .5, pre: true });
+  const gc = 1 + (Math.random() * 2 | 0);
+  for (let i = 0; i < gc; i++) {
+    let a, ok, tries = 0;
+    do { a = Math.random() * Math.PI * 2; ok = darts.every(d => angDist(d.a, a) > GAP * 1.5); } while (!ok && ++tries < 30);
+    gems.push({ a, taken: false });
+  }
+}
+const angDist = (a, b) => { let d = Math.abs(((a - b) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI); return d; };
+const R = () => Math.min(cv.W, cv.H) * .17 + 30;
+const center = () => ({ x: cv.W / 2, y: cv.H * .36 });
+
+function throwDart() {
+  if (state !== 'play' || flying || toThrow <= 0) return;
+  toThrow--; flying = { y: cv.H - 120, v: -2600 };
+  Kit.tone(900, .05, 'triangle', .05, 600);
+}
+
+function land() {
+  // the dart hits the bottom of the target; its angle on the target = bottom minus current rotation
+  const a = Math.PI / 2 - ang;
+  if (darts.some(d => angDist(d.a, a) < GAP)) {
+    // hit another dart: bounce off
+    bounce = { x: center().x, y: center().y + R() + 10, vx: (Math.random() - .5) * 400, vy: 300, rot: 0 };
+    flying = null; state = 'over'; shake = 14; hitFlash = 1;
+    Kit.tone(300, .1, 'square', .08); Kit.noise(.3, .25, 2000); setTimeout(() => Kit.tone(140, .5, 'sawtooth', .06, 50), 120);
+    const best = Kit.best('dartspin', score);
+    setTimeout(() => Kit.overlay(`<h1>Clang!</h1><p>You hit another dart on stage ${stage}.</p><p class="big">${score}</p><p>${score >= best ? '🏆 New best!' : 'Best: ' + best}</p><button class="kit-btn" data-act="go">Try again</button><p class="dim"><kbd>Space</kbd> to retry</p>`, { go: start }), 800);
+    return;
+  }
+  darts.push({ a, pre: false });
+  flying = null; wob = 1; score++;
+  Kit.tone(180, .08, 'square', .07, 120);
+  for (const g of gems) if (!g.taken && angDist(g.a, a) < GAP) { g.taken = true; score += 3; Kit.tone(1200, .15, 'sine', .08, 1800); burst(g.a, '#5cf2ff', 16); }
+  burst(a, '#ffd23f', 6);
+  if (toThrow === 0) {
+    // stage clear: target shatters
+    state = 'clear';
+    Kit.tone(523, .12, 'triangle', .1); setTimeout(() => Kit.tone(659, .12, 'triangle', .1), 110); setTimeout(() => Kit.tone(784, .25, 'triangle', .1), 220);
+    const c = center();
+    for (let i = 0; i < 40; i++) { const k = Math.random() * 6.28, s = 150 + Math.random() * 400; parts.push({ x: c.x, y: c.y, vx: Math.cos(k) * s, vy: Math.sin(k) * s, life: 1, c: i % 3 ? '#c9813f' : '#8a5426', sz: 8 }); }
+    score += boss ? 10 : 2;
+    setTimeout(() => { setupStage(stage + 1); state = 'play'; }, 900);
+  }
+}
+function burst(a, c, n) {
+  const ce = center(), r = R(), wa = a + ang;
+  for (let i = 0; i < n; i++) parts.push({ x: ce.x + Math.cos(wa) * r, y: ce.y + Math.sin(wa) * r, vx: (Math.random() - .5) * 300, vy: (Math.random() - .5) * 300, life: .6, c, sz: 4 });
+}
+
+function update(dt) {
+  shake *= .87; wob = Math.max(0, wob - dt * 6); hitFlash = Math.max(0, (hitFlash || 0) - dt * 2);
+  for (const q of parts) { q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 600 * dt; q.life -= dt; }
+  parts = parts.filter(q => q.life > 0);
+  if (bounce) { bounce.vy += 1500 * dt; bounce.x += bounce.vx * dt; bounce.y += bounce.vy * dt; bounce.rot += 12 * dt; if (bounce.y > cv.H + 100) bounce = null; }
+  if (state === 'menu') { ang += dt * 1.2; return; }
+  if (state !== 'play') return;
+  t += dt; ang += pattern(t) * dt;
+  if (flying) {
+    flying.y += flying.v * dt;
+    const c = center();
+    if (flying.y <= c.y + R()) land();
+  }
+}
+
+function drawDart(x, y, rot, tint = '#e9eef7') {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+  ctx.fillStyle = '#9aa3b5'; ctx.fillRect(-2, 0, 4, 22);           // tip shaft
+  ctx.fillStyle = tint; ctx.fillRect(-5, 22, 10, DART_LEN - 40);   // body
+  ctx.fillStyle = '#ff4fa3'; ctx.beginPath(); ctx.moveTo(-11, DART_LEN); ctx.lineTo(0, DART_LEN - 22); ctx.lineTo(11, DART_LEN); ctx.fill(); // fins
+  ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.moveTo(0, -6); ctx.lineTo(-3, 2); ctx.lineTo(3, 2); ctx.fill();
+  ctx.restore();
+}
+
+function draw() {
+  const W = cv.W, H = cv.H, c = center(), r = R();
+  const g = ctx.createRadialGradient(c.x, c.y, 10, c.x, c.y, Math.max(W, H));
+  g.addColorStop(0, boss ? '#3b0d22' : '#1c1440'); g.addColorStop(1, '#07040f');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake);
+
+  if (state !== 'clear') {
+    const wy = wob * 8;
+    ctx.save(); ctx.translate(c.x, c.y - wy); ctx.rotate(ang);
+    // stuck darts (drawn first so the target covers their tips)
+    for (const d of darts) drawDart(Math.cos(d.a) * (r - 14), Math.sin(d.a) * (r - 14), d.a - Math.PI / 2, d.pre ? '#7d8597' : '#e9eef7');
+    // gems
+    for (const gm of gems) if (!gm.taken) { ctx.save(); ctx.translate(Math.cos(gm.a) * (r + 16), Math.sin(gm.a) * (r + 16)); ctx.rotate(gm.a + Math.PI / 4); ctx.fillStyle = '#5cf2ff'; ctx.shadowColor = '#5cf2ff'; ctx.shadowBlur = 14; ctx.fillRect(-8, -8, 16, 16); ctx.restore(); }
+    // target: wooden rings
+    ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 24;
+    ctx.fillStyle = boss ? '#7a2340' : '#a86a33'; ctx.beginPath(); ctx.arc(0, 0, r, 0, 6.3); ctx.fill();
+    ctx.shadowBlur = 0;
+    const rings = boss ? ['#9c2f52', '#7a2340', '#b94068'] : ['#c58447', '#a86a33', '#d99a5b'];
+    for (let i = 0; i < 3; i++) { ctx.fillStyle = rings[i]; ctx.beginPath(); ctx.arc(0, 0, r * (.8 - i * .22), 0, 6.3); ctx.fill(); }
+    ctx.strokeStyle = 'rgba(0,0,0,.2)'; ctx.lineWidth = 2;
+    for (let i = 0; i < 8; i++) { ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(i * .785) * r, Math.sin(i * .785) * r); ctx.stroke(); }
+    ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(0, 0, r * .12, 0, 6.3); ctx.fill();
+    ctx.restore();
+  }
+  if (flying) drawDart(c.x, flying.y, 0);
+  if (bounce) drawDart(bounce.x, bounce.y, bounce.rot);
+  for (const q of parts) { ctx.globalAlpha = Math.min(1, q.life * 1.5); ctx.fillStyle = q.c; ctx.fillRect(q.x - q.sz / 2, q.y - q.sz / 2, q.sz, q.sz); }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+  if (hitFlash) { ctx.fillStyle = `rgba(255,60,90,${hitFlash * .3})`; ctx.fillRect(0, 0, W, H); }
+
+  if (state === 'menu') return;
+  // dart waiting at the bottom + remaining count
+  if (state === 'play' && !flying && toThrow > 0) drawDart(W / 2, H - 120, 0);
+  for (let i = 0; i < toThrow; i++) { ctx.fillStyle = i === 0 ? '#ffd23f' : 'rgba(255,255,255,.55)'; ctx.fillRect(22, H - 40 - i * 18, 8, 12); }
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = '900 44px system-ui,sans-serif'; ctx.fillText(score, W / 2, 56);
+  ctx.font = '700 15px system-ui,sans-serif'; ctx.fillStyle = boss ? '#ff6b9a' : 'rgba(255,255,255,.65)';
+  ctx.fillText(boss ? `⚠ BOSS · STAGE ${stage}` : `STAGE ${stage}`, W / 2, 80);
+}
+
+let last = performance.now();
+function loop(now) { const dt = Math.min(.033, (now - last) / 1000); last = now; update(dt); draw(); requestAnimationFrame(loop); }
+function start() { score = 0; parts = []; bounce = null; setupStage(1); state = 'play'; Kit.overlay(null); }
+function menu() {
+  score = 0; parts = []; setupStage(1); state = 'menu';
+  Kit.overlay(`<h1>Dart Spin</h1><p>Tap or press <kbd>Space</kbd> to throw. Stick every dart in the spinning target without hitting another dart.</p><p>Grab the 💎 gems on the rim for bonus points. Every 5th stage is a boss.</p><button class="kit-btn" data-act="go">Play</button><p class="dim">Best: ${Kit.best('dartspin') || 0}</p>`, { go: start });
+}
+addEventListener('keydown', e => {
+  if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (state === 'play') throwDart(); else if (state === 'over' && Kit.overlayOpen()) start(); else if (state === 'menu') start();
+  }
+});
+addEventListener('pointerdown', () => { if (state === 'play') throwDart(); });
+menu(); requestAnimationFrame(loop);
+</script>
+</body>
+</html>

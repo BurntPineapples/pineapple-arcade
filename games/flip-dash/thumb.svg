@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" font-family="system-ui,Segoe UI,sans-serif" font-weight="900" text-anchor="middle">
+<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a0f4a"/><stop offset="1" stop-color="#071a2b"/></linearGradient></defs>
+<rect width="512" height="512" fill="url(#s)"/>
+<rect y="0" width="512" height="130" fill="#ff4fd8" fill-opacity=".18"/><rect y="124" width="512" height="8" fill="#ff4fd8"/>
+<rect y="380" width="512" height="132" fill="#2fd6ff" fill-opacity=".18"/><rect y="380" width="512" height="8" fill="#2fd6ff"/>
+<rect x="300" y="380" width="90" height="132" fill="#071a2b"/>
+<g fill="#ff3b5c"><path d="M120 132l18 30 18-30zM156 132l18 30 18-30zM192 132l18 30 18-30z"/><path d="M400 380l18-30 18 30zM436 380l18-30 18 30z"/></g>
+<path d="M150 350 Q230 250 250 170" stroke="#ffd23f" stroke-width="6" stroke-dasharray="10 12" fill="none" opacity=".7"/>
+<rect x="226" y="132" width="52" height="52" fill="#ffd23f"/><rect x="240" y="160" width="9" height="12" fill="#1a0b1a"/><rect x="256" y="160" width="9" height="12" fill="#1a0b1a"/>
+<text x="256" y="290" font-size="64" fill="#fff">FLIP DASH</text>
+</svg>

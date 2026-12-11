@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Sky Stack</title>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="../kit.js"></script>
+<script>
+'use strict';
+const cv = document.getElementById('c'), ctx = Kit.canvas(cv);
+const BH = 34; // block height
+
+let stack, mover, falling, parts, camY, state = 'menu', combo, score, t, shake, pops;
+
+const colorFor = i => `hsl(${(i * 9 + 190) % 360},75%,${58 - (i % 2) * 6}%)`;
+function baseW() { return Math.min(260, cv.W * .5); }
+
+function reset() {
+  const w = baseW();
+  stack = [{ x: cv.W / 2 - w / 2, w, i: 0 }];
+  falling = []; parts = []; pops = []; camY = 0; combo = 0; score = 0; t = 0; shake = 0;
+  spawn();
+}
+function spawn() {
+  const top = stack[stack.length - 1], i = stack.length;
+  const speed = Math.min(620, 210 + i * 11);
+  const fromLeft = i % 2 === 0;
+  mover = { x: fromLeft ? 0 : cv.W - top.w, w: top.w, i, v: fromLeft ? speed : -speed };
+}
+
+function drop() {
+  if (state !== 'play') return;
+  const top = stack[stack.length - 1], m = mover;
+  const l = Math.max(top.x, m.x), r = Math.min(top.x + top.w, m.x + m.w);
+  const overlap = r - l;
+  if (overlap <= 0) { // missed completely
+    falling.push({ x: m.x, y: yOf(m.i), w: m.w, i: m.i, vy: 0, vx: m.v * .3, rot: 0 });
+    mover = null; return gameOver();
+  }
+  const diff = Math.abs(m.x - top.x);
+  if (diff < 6) { // perfect
+    combo++;
+    const grow = combo >= 3 ? Math.min(12, baseW() - top.w) : 0;
+    stack.push({ x: top.x - grow / 2, w: top.w + grow, i: m.i });
+    Kit.tone(440 * Math.pow(2, Math.min(combo, 12) / 12), .16, 'triangle', .1);
+    pops.push({ x: top.x - grow / 2, w: top.w + grow, y: yOf(m.i), life: 1 });
+    score += 2 + Math.min(combo, 10);
+  } else {
+    combo = 0;
+    stack.push({ x: l, w: overlap, i: m.i });
+    const cut = m.x < top.x ? { x: m.x, w: top.x - m.x } : { x: r, w: m.x + m.w - r };
+    falling.push({ x: cut.x, y: yOf(m.i), w: cut.w, i: m.i, vy: 0, vx: (m.x < top.x ? -60 : 60), rot: 0 });
+    Kit.tone(260, .08, 'square', .05); Kit.noise(.12, .08, 1200);
+    score += 1;
+    shake = 4;
+  }
+  for (let k = 0; k < 10; k++) parts.push({ x: l + Math.random() * Math.max(10, overlap), y: yOf(m.i) + BH, vx: (Math.random() - .5) * 160, vy: -Math.random() * 120, life: .6, c: colorFor(m.i) });
+  spawn();
+}
+const yOf = i => cv.H * .72 - i * BH; // world y of block i (before camera)
+
+function gameOver() {
+  state = 'over'; shake = 10;
+  Kit.tone(200, .5, 'sawtooth', .06, 60);
+  const h = stack.length - 1, best = Kit.best('skystack', score);
+  setTimeout(() => Kit.overlay(`<h1>Tower down!</h1><p class="big">${score}</p><p>${h} blocks tall · ${score >= best ? '🏆 New best!' : 'Best: ' + best}</p><button class="kit-btn" data-act="go">Build again</button><p class="dim"><kbd>Space</kbd> to retry</p>`, { go: start }), 700);
+}
+
+function update(dt) {
+  t += dt; shake *= .85;
+  if (state === 'play' && mover) {
+    mover.x += mover.v * dt;
+    const lo = -mover.w * .6, hi = cv.W - mover.w * .4;
+    if (mover.x > hi) { mover.x = hi; mover.v = -Math.abs(mover.v); }
+    if (mover.x < lo) { mover.x = lo; mover.v = Math.abs(mover.v); }
+  }
+  for (const f of falling) { f.vy += 1400 * dt; f.y += f.vy * dt; f.x += f.vx * dt; f.rot += f.vx * .004 * dt; }
+  falling = falling.filter(f => f.y - camY < cv.H + 200);
+  for (const q of parts) { q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 500 * dt; q.life -= dt; }
+  parts = parts.filter(q => q.life > 0);
+  for (const q of pops) q.life -= dt * 2;
+  pops = pops.filter(q => q.life > 0);
+  // camera keeps the top of the tower around 40% of the screen
+  const target = Math.min(0, yOf(stack.length) - cv.H * .4);
+  camY += (target - camY) * Math.min(1, dt * 5);
+}
+
+function block(x, y, w, i, a = 1) {
+  ctx.globalAlpha = a;
+  ctx.fillStyle = colorFor(i); ctx.fillRect(x, y, w, BH);
+  ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(x, y, w, 5);
+  ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.fillRect(x, y + BH - 5, w, 5);
+  ctx.globalAlpha = 1;
+}
+
+function draw() {
+  const W = cv.W, H = cv.H, h = stack.length;
+  // sky gets darker (and starry) the higher you build
+  const k = Math.min(1, h / 60);
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, `hsl(${215 + k * 45},${60 - k * 20}%,${62 - k * 54}%)`);
+  g.addColorStop(1, `hsl(${200 + k * 60},${70 - k * 30}%,${80 - k * 62}%)`);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  if (k > .3) { ctx.fillStyle = `rgba(255,255,255,${(k - .3) * 1.2})`; for (let s = 0; s < 70; s++) { const sx = (s * 97.3) % W, sy = ((s * 53.7) % H + camY * .05) % H; ctx.fillRect(sx, (sy + H) % H, 2, 2); } }
+  // clouds drifting past
+  ctx.fillStyle = 'rgba(255,255,255,.35)';
+  for (let c = 0; c < 5; c++) { const cy = ((c * 230 - camY * .4) % (H + 200)) - 100, cx = ((c * 173 + t * (12 + c * 4)) % (W + 300)) - 150; ctx.beginPath(); ctx.ellipse(cx, cy, 90, 22, 0, 0, 6.3); ctx.ellipse(cx + 50, cy - 12, 60, 20, 0, 0, 6.3); ctx.fill(); }
+
+  ctx.save();
+  ctx.translate((Math.random() - .5) * shake, -camY + (Math.random() - .5) * shake);
+  // ground
+  ctx.fillStyle = '#2f6d3a'; ctx.fillRect(-50, yOf(0) + BH, W + 100, 400);
+  ctx.fillStyle = '#3f8a4a'; ctx.fillRect(-50, yOf(0) + BH, W + 100, 10);
+  const first = Math.max(0, h - Math.ceil(H / BH) - 6);
+  for (let i = first; i < h; i++) { const b = stack[i]; block(b.x, yOf(b.i), b.w, b.i); }
+  for (const p of pops) { ctx.strokeStyle = `rgba(255,255,255,${p.life})`; ctx.lineWidth = 3; const e = (1 - p.life) * 14; ctx.strokeRect(p.x - e, p.y - e, p.w + e * 2, BH + e * 2); }
+  if (mover && state === 'play') block(mover.x, yOf(mover.i), mover.w, mover.i);
+  for (const f of falling) { ctx.save(); ctx.translate(f.x + f.w / 2, f.y + BH / 2); ctx.rotate(f.rot); block(-f.w / 2, -BH / 2, f.w, f.i, .9); ctx.restore(); }
+  for (const q of parts) { ctx.globalAlpha = q.life * 1.6; ctx.fillStyle = q.c; ctx.fillRect(q.x, q.y, 5, 5); }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+
+  ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
+  ctx.font = '900 54px system-ui,sans-serif'; ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 10;
+  ctx.fillText(score, W / 2, 78);
+  ctx.shadowBlur = 0;
+  if (combo >= 2) { ctx.font = '800 18px system-ui,sans-serif'; ctx.fillStyle = '#ffd23f'; ctx.fillText(`PERFECT x${combo}${combo >= 3 ? '  · block grows!' : ''}`, W / 2, 106); }
+}
+
+let last = performance.now();
+function loop(now) { const dt = Math.min(.033, (now - last) / 1000); last = now; update(dt); draw(); requestAnimationFrame(loop); }
+function start() { reset(); state = 'play'; Kit.overlay(null); }
+function menu() {
+  reset(); state = 'menu';
+  Kit.overlay(`<h1>Sky Stack</h1><p>Tap or press <kbd>Space</kbd> to drop the sliding block.</p><p>Whatever hangs over the edge gets sliced off. Land 3 perfect drops in a row and your block grows back.</p><button class="kit-btn" data-act="go">Play</button><p class="dim">Best: ${Kit.best('skystack') || 0}</p>`, { go: start });
+}
+addEventListener('keydown', e => {
+  if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowDown') {
+    e.preventDefault();
+    if (state === 'play') drop(); else if (state === 'over' && Kit.overlayOpen()) start(); else if (state === 'menu') start();
+  }
+});
+addEventListener('pointerdown', () => { if (state === 'play') drop(); });
+menu(); requestAnimationFrame(loop);
+</script>
+</body>
+</html>

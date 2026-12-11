@@ -33,3 +33,10 @@ Each folder is an unmodified-in-spirit copy of a permissively licensed open-sour
 - **Antimatter Dimensions** by Hevipelle (MIT): https://github.com/IvarK/AntimatterDimensionsSourceCode
 - **Trimps** by Greensatellite (GPL-2.0): https://github.com/Trimps/Trimps.github.io
 - **Yet Another Idle RPG** by Miktaew (MIT): https://github.com/miktaew/yet-another-idle-rpg
+- **LittleJS Arcade** (58 games) by Frank Force & contributors (MIT): https://github.com/KilledByAPixel/LittleJSArcade
+- **Stolen Sword** by Ian Chiao (MIT): https://github.com/chiaogu/stolen-sword
+- **Dante** by Salvatore Previti (MIT): https://github.com/SalvatorePreviti/js13k-2022
+- **The Last Spartan** by Michael Ferron (MIT): https://github.com/ferronsays/js13k-TheLastSpartan
+- **Submersible Warship 2063** by Jerome Lecomte (MIT): https://github.com/herebefrogs/submersible-warship-2063
+
+Norman the Necromancer here is modified: Act II (levels 11-20) plus an endless mode with a shop every 3 waves. Modified source is in games/oss/norman/src.

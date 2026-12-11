@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Flip Dash</title>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="../kit.js"></script>
+<script>
+'use strict';
+const cv = document.getElementById('c'), ctx = Kit.canvas(cv);
+const COL = 40, SIZE = 26, G = 2900;
+
+let cols, camX, speed, p, state = 'menu', dist, parts, shake, t, flash;
+
+// The band is the space between floor and ceiling; hazards force you onto one side.
+const band = () => ({ top: Math.round(cv.H * .27), bot: Math.round(cv.H * .73) });
+
+// --- level generator: segments of hazards on one side, separated by safe stretches long enough to flip ---
+let genCol, genSide, segLeft, safeLeft, segKind;
+function flipCols() {
+  const b = band(), h = b.bot - b.top - SIZE;
+  return Math.ceil(speed * Math.sqrt(2 * h / G) / COL) + 2; // columns travelled while flying across
+}
+function nextColumn() {
+  const c = { floor: true, ceil: true, spikeF: false, spikeC: false };
+  if (safeLeft > 0) { safeLeft--; }
+  else {
+    if (segLeft <= 0) { // start a new hazard segment
+      const same = Math.random() < .3;
+      if (!same) genSide = -genSide;
+      segKind = Math.random() < .5 ? 'gap' : 'spike';
+      segLeft = 3 + (Math.random() * (4 + Math.min(6, dist / 400)) | 0);
+    }
+    // hazard is on the side opposite to where the player must be
+    if (genSide > 0) { if (segKind === 'gap') c.floor = false; else c.spikeF = true; }
+    else { if (segKind === 'gap') c.ceil = false; else c.spikeC = true; }
+    if (--segLeft <= 0) safeLeft = Math.max(1, flipCols() - (Math.random() * 2 | 0) + (Math.random() < .35 ? 3 + (Math.random() * 6 | 0) : 0));
+  }
+  genCol++;
+  return c;
+}
+
+function reset() {
+  speed = 380; dist = 0; camX = 0; t = 0; shake = 0; flash = 0; parts = [];
+  cols = []; genCol = 0; genSide = -1; segLeft = 0; safeLeft = 18;
+  const b = band();
+  p = { x: 6 * COL, y: b.bot - SIZE, vy: 0, dir: 1, rot: 0, ground: true, dead: false };
+}
+
+function flip() {
+  if (state === 'menu' || state === 'over') return;
+  if (!p.ground) return;
+  p.dir = -p.dir; p.ground = false; p.vy = 0;
+  Kit.tone(p.dir > 0 ? 520 : 780, .09, 'square', .05, p.dir > 0 ? 300 : 1100);
+  for (let i = 0; i < 6; i++) parts.push({ x: p.x + SIZE / 2, y: p.y + (p.dir > 0 ? 0 : SIZE), vx: -80 - Math.random() * 120, vy: (Math.random() - .5) * 160, life: .4, c: '#7df9ff' });
+}
+
+function colAt(x) { const i = Math.floor(x / COL); while (cols.length <= i) cols.push(nextColumn()); return cols[i]; }
+
+function die() {
+  if (p.dead) return;
+  p.dead = true; state = 'over'; shake = 14; flash = 1;
+  Kit.noise(.5, .25, 700); Kit.tone(160, .5, 'sawtooth', .06, 50);
+  for (let i = 0; i < 40; i++) { const a = Math.random() * 6.28, s = 100 + Math.random() * 380; parts.push({ x: p.x + SIZE / 2, y: p.y + SIZE / 2, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: .9, c: i % 2 ? '#ffd23f' : '#ff4fa3' }); }
+  const m = Math.floor(dist / 10), best = Kit.best('flipdash', m);
+  setTimeout(() => Kit.overlay(`<h1>Crashed!</h1><p class="big">${m} m</p><p>${m >= best ? '🏆 New best!' : 'Best: ' + best + ' m'}</p><button class="kit-btn" data-act="go">Run again</button><p class="dim"><kbd>Space</kbd> to retry</p>`, { go: start }), 650);
+}
+
+function update(dt) {
+  t += dt;
+  for (const q of parts) { q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 300 * dt; q.life -= dt; }
+  parts = parts.filter(q => q.life > 0);
+  shake *= .88; flash = Math.max(0, flash - dt * 3);
+  if (state !== 'play') return;
+
+  speed = Math.min(900, 380 + dist * .045);
+  const dx = speed * dt;
+  p.x += dx; camX += dx; dist += dx / 4;
+  const b = band();
+
+  // gravity toward current side
+  p.vy += G * p.dir * dt; p.y += p.vy * dt;
+  p.ground = false;
+  const l = colAt(p.x + 3), r = colAt(p.x + SIZE - 3);
+  const floorUnder = l.floor || r.floor, ceilOver = l.ceil || r.ceil;
+  if (p.dir > 0 && p.y + SIZE >= b.bot && p.y + SIZE - p.vy * dt <= b.bot + 2 && floorUnder) { p.y = b.bot - SIZE; p.vy = 0; p.ground = true; }
+  if (p.dir < 0 && p.y <= b.top && p.y - p.vy * dt >= b.top - 2 && ceilOver) { p.y = b.top; p.vy = 0; p.ground = true; }
+  p.rot += (p.ground ? 0 : 9 * dt * p.dir);
+  if (p.ground) p.rot = Math.round(p.rot / (Math.PI / 2)) * (Math.PI / 2);
+  // hazards
+  if (p.ground && p.dir > 0 && (l.spikeF || r.spikeF)) die();
+  if (p.ground && p.dir < 0 && (l.spikeC || r.spikeC)) die();
+  if (p.y > cv.H + 40 || p.y < -SIZE - 40) die();
+  if (Math.random() < .5) parts.push({ x: p.x, y: p.y + SIZE / 2, vx: -40, vy: 0, life: .25, c: 'rgba(125,249,255,.6)' });
+}
+
+function draw() {
+  const W = cv.W, H = cv.H, b = band();
+  const hue = (200 + dist / 30) % 360;
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, `hsl(${hue + 60},55%,10%)`); g.addColorStop(1, `hsl(${hue},60%,6%)`);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.save();
+  ctx.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake);
+  // parallax grid
+  ctx.strokeStyle = 'rgba(255,255,255,.05)'; ctx.lineWidth = 1;
+  const off = -(camX * .3) % 60;
+  for (let x = off; x < W; x += 60) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = 0; y < H; y += 60) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+
+  const view = camX - 4 * COL, c0 = Math.floor(view / COL), c1 = c0 + Math.ceil(W / COL) + 2;
+  const sx = x => x - view;
+  const fc = `hsl(${hue},90%,60%)`, cc = `hsl(${hue + 120},90%,62%)`;
+  for (let i = Math.max(0, c0); i < c1; i++) {
+    const c = colAt(i * COL + 1), x = sx(i * COL);
+    if (c.floor) { ctx.fillStyle = fc; ctx.globalAlpha = .9; ctx.fillRect(x, b.bot, COL + 1, 6); ctx.globalAlpha = .18; ctx.fillRect(x, b.bot + 6, COL + 1, H - b.bot); ctx.globalAlpha = 1; }
+    if (c.ceil) { ctx.fillStyle = cc; ctx.globalAlpha = .9; ctx.fillRect(x, b.top - 6, COL + 1, 6); ctx.globalAlpha = .18; ctx.fillRect(x, 0, COL + 1, b.top - 6); ctx.globalAlpha = 1; }
+    ctx.fillStyle = '#ff3b5c';
+    if (c.spikeF) for (let k = 0; k < 2; k++) { ctx.beginPath(); ctx.moveTo(x + k * 20, b.bot); ctx.lineTo(x + k * 20 + 10, b.bot - 16); ctx.lineTo(x + k * 20 + 20, b.bot); ctx.fill(); }
+    if (c.spikeC) for (let k = 0; k < 2; k++) { ctx.beginPath(); ctx.moveTo(x + k * 20, b.top); ctx.lineTo(x + k * 20 + 10, b.top + 16); ctx.lineTo(x + k * 20 + 20, b.top); ctx.fill(); }
+  }
+  for (const q of parts) { ctx.globalAlpha = Math.max(0, q.life * 2); ctx.fillStyle = q.c; ctx.fillRect(sx(q.x) - 3, q.y - 3, 6, 6); }
+  ctx.globalAlpha = 1;
+  if (!p.dead) {
+    ctx.save(); ctx.translate(sx(p.x) + SIZE / 2, p.y + SIZE / 2); ctx.rotate(p.rot);
+    ctx.shadowColor = '#ffd23f'; ctx.shadowBlur = 18;
+    ctx.fillStyle = '#ffd23f'; ctx.fillRect(-SIZE / 2, -SIZE / 2, SIZE, SIZE);
+    ctx.shadowBlur = 0; ctx.fillStyle = '#1a0b1a';
+    const ey = p.dir > 0 ? -3 : 3; ctx.fillRect(2, ey - 3, 5, 6); ctx.fillRect(-6, ey - 3, 5, 6);
+    ctx.restore();
+  }
+  ctx.restore();
+  if (flash) { ctx.fillStyle = `rgba(255,80,120,${flash * .35})`; ctx.fillRect(0, 0, W, H); }
+  // HUD
+  ctx.fillStyle = '#fff'; ctx.font = '800 30px system-ui,sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText(Math.floor(dist / 10) + ' m', 18, 42);
+  ctx.font = '600 14px system-ui,sans-serif'; ctx.fillStyle = 'rgba(255,255,255,.6)';
+  ctx.fillText('BEST ' + (Kit.best('flipdash') || 0) + ' m', 18, 64);
+}
+
+let last = performance.now();
+function loop(now) { const dt = Math.min(.033, (now - last) / 1000); last = now; update(dt); draw(); requestAnimationFrame(loop); }
+
+function start() { reset(); state = 'play'; Kit.overlay(null); }
+function menu() {
+  reset(); state = 'menu';
+  Kit.overlay(`<h1>Flip Dash</h1><p>You can't jump. You can only flip gravity.</p><p>Tap or press <kbd>Space</kbd> to flip between the floor and the ceiling. Dodge the gaps and red spikes.</p><button class="kit-btn" data-act="go">Play</button><p class="dim">Best: ${Kit.best('flipdash') || 0} m</p>`, { go: start });
+}
+addEventListener('keydown', e => {
+  if ([' ', 'ArrowUp', 'ArrowDown', 'w', 'W', 's', 'S', 'Enter'].includes(e.key)) {
+    e.preventDefault();
+    if (state === 'play') flip(); else if (state === 'over' && Kit.overlayOpen()) start(); else if (state === 'menu') start();
+  }
+});
+addEventListener('pointerdown', () => { if (state === 'play') flip(); });
+menu(); requestAnimationFrame(loop);
+</script>
+</body>
+</html>

@@ -65,9 +65,12 @@ dialog::backdrop{background:rgba(0,0,0,.6)}dialog h2{margin-top:0}
 dialog form{display:flex;flex-direction:column;gap:10px}
 dialog input{padding:11px 14px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--text);font:inherit}
 @media(max-width:800px){header{flex-wrap:wrap;padding:12px}.search{order:3;flex-basis:100%;max-width:none}.side{display:none}main{padding:12px}.hide-sm{display:none}}
+.notice{background:linear-gradient(90deg,#ffd23f,#ff4fa3);color:#1a0b1a;font-weight:700;text-align:center;padding:8px 12px;font-size:14px}
+.notice button{all:unset;cursor:pointer;text-decoration:underline;font-weight:800}
 </style>
 </head>
 <body>
+<div class="notice">⚠️ Currently only <button data-cat="orig" onclick="location.hash=''">🍍 Pineapple Originals</button> and <button data-cat="oss" onclick="location.hash=''">🧩 Open source</button> games are working on school computers.</div>
 <header>
   <a class="logo" href="#" onclick="home();return false">🍍 <span>Pineapple Arcade</span></a>
   <label class="search">
@@ -152,7 +155,7 @@ const shelf = (title, list) => list.length ? `<h2>${title} <small>${list.length}
 
 function render() {
   const q = $('q').value.trim();
-  list = cat === 'all' ? games : cat === 'favorites' ? games.filter(g => favs.has(g.id)) : cat === 'hot' ? games.filter(g => g.hot) : cat === 'noads' ? games.filter(g => !g.ads) : cat === 'oss' ? games.filter(g => g.oss) : games.filter(g => g.c.includes(cat));
+  list = cat === 'all' ? games : cat === 'favorites' ? games.filter(g => favs.has(g.id)) : cat === 'hot' ? games.filter(g => g.hot) : cat === 'noads' ? games.filter(g => !g.ads) : cat === 'oss' ? games.filter(g => g.oss) : cat === 'orig' ? games.filter(g => g.o) : games.filter(g => g.c.includes(cat));
   if (q) list = search(q, list);
   $('shelves').innerHTML = q || cat !== 'all' ? '' :
     shelf('🍍 Pineapple Originals', games.filter(g => g.o)) +
@@ -162,7 +165,7 @@ function render() {
     shelf('★ Favorites', games.filter(g => favs.has(g.id))) +
     shelf('🔥 Popular', games.filter(g => g.hot).sort(() => .5 - Math.random()).slice(0, 24));
   document.querySelectorAll('.rowwrap').forEach(w => w.classList.toggle('fit', w.querySelector('.row').scrollWidth <= w.clientWidth + 4));
-  $('allTitle').innerHTML = (q ? `Results for “${esc(q)}”` : cat === 'all' ? 'All games' : cat === 'noads' ? 'No-ad games' : cat === 'oss' ? 'Open-source games' : cat[0].toUpperCase() + cat.slice(1)) + ` <small>${list.length}</small>`;
+  $('allTitle').innerHTML = (q ? `Results for “${esc(q)}”` : cat === 'all' ? 'All games' : cat === 'noads' ? 'No-ad games' : cat === 'oss' ? 'Open-source games' : cat === 'orig' ? 'Pineapple Originals' : cat[0].toUpperCase() + cat.slice(1)) + ` <small>${list.length}</small>`;
   $('grid').innerHTML = list.length ? '' : `<div class="empty">Nothing found for “${esc(q)}”. Try fewer words, or <a href="#" onclick="suggest($('q').value);return false" style="color:var(--a)">suggest it</a>.</div>`;
   shown = 0; more();
 }
@@ -177,9 +180,9 @@ new IntersectionObserver(e => e[0].isIntersecting && more(), { rootMargin: '1200
 function chips() {
   const counts = {};
   games.forEach(g => g.c.forEach(c => counts[c] = (counts[c] || 0) + 1));
-  const cats = ['all', 'favorites', 'hot', 'oss', 'noads', ...Object.keys(counts).filter(c => counts[c] >= 40).sort((a, b) => counts[b] - counts[a])];
+  const cats = ['all', 'favorites', 'hot', 'orig', 'oss', 'noads', ...Object.keys(counts).filter(c => counts[c] >= 40).sort((a, b) => counts[b] - counts[a])];
   if (!cats.includes(cat)) cat = 'all';
-  $('chips').innerHTML = cats.map(c => `<button class="chip ${c === cat ? 'on' : ''}" data-cat="${c}">${{ all: '🎮 All', favorites: '★ Favorites', hot: '🔥 Popular', noads: '🚫 No ads', oss: '🧩 Open source' }[c] || c.replace('-', ' ')}</button>`).join('');
+  $('chips').innerHTML = cats.map(c => `<button class="chip ${c === cat ? 'on' : ''}" data-cat="${c}">${{ all: '🎮 All', favorites: '★ Favorites', hot: '🔥 Popular', noads: '🚫 No ads', oss: '🧩 Open source', orig: '🍍 Originals' }[c] || c.replace('-', ' ')}</button>`).join('');
 }
 
 function stopTimer() {
@@ -236,7 +239,7 @@ document.addEventListener('click', e => {
   const a = e.target.closest('[data-scroll]');
   if (a) { const r = a.parentNode.querySelector('.row'); r.scrollLeft += a.dataset.scroll * r.clientWidth * .85; return; }
   const c = e.target.closest('[data-cat]');
-  if (c) { cat = c.dataset.cat; store.set('cat', cat); chips(); render(); }
+  if (c) { cat = c.dataset.cat; store.set('cat', cat); chips(); render(); if (c.closest('.notice')) $('allTitle').scrollIntoView({ behavior: 'smooth' }); }
 });
 $('pfav').onclick = () => { toggleFav(playing); favBtn(); };
 let t; $('q').oninput = () => { clearTimeout(t); t = setTimeout(render, 120); };
