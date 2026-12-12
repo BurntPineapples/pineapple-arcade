@@ -3,6 +3,7 @@ import { PLAYING, RARE, Ritual, ShopItem, SHOPPING } from "./game";
 import { clamp, randomInt, removeFromArray, shuffled } from "./helpers";
 import { nextLevel } from "./levels";
 import { useLevelSynths, useShopSynths } from "./sounds";
+import { BOONS, boons } from "./rituals";
 
 export interface Shop {
   rituals: Ritual[];
@@ -58,6 +59,7 @@ export function restockShop() {
     ShopItem(10 * exp, "Recharge", "+1\x7F max casts", () => game.spell.maxCasts++),
 
     ...createRitualItems(endless),
+    ...(endless ? createBoonItems() : []),
     ShopItem(0, "Continue", endless ? "Next 3 waves" : "Begin the next level", () => exitShop()),
   ];
   shop.items = items.filter(item => item) as ShopItem[];
@@ -78,5 +80,16 @@ export function createRitualItems(endless = false): ShopItem[] {
         game.addRitual(ritual);
       },
     };
+  });
+}
+
+function createBoonItems(): ShopItem[] {
+  let available = shuffled(BOONS.filter(b => (boons.bought[b.name] || 0) < (b.max ?? 99)));
+  return available.slice(0, 2).map(boon => {
+    let n = boons.bought[boon.name] || 0;
+    return ShopItem(Math.round(boon.base * (1 + n * 0.6)), `${boon.name} ${n + 1}`, boon.description, () => {
+      boons.bought[boon.name] = n + 1;
+      boon.buy();
+    });
   });
 }

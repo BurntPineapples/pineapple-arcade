@@ -1,11 +1,12 @@
 import * as fx from "./fx";
 import * as sprites from "./sprites.json";
 import { Bleeding, Damaging, DespawnTimer, Frozen, HitStreak, LightningStrike, Seeking } from "./behaviours";
+import { Damage, Resurrect } from "./actions";
 import { tween } from "./engine";
 import { Behaviour, GameObject, RARE, Ritual } from "./game";
-import { DEG_180, randomFloat, randomInt } from "./helpers";
-import { SkeletonLord, Spell } from "./objects";
-import { CORPSE, LIVING } from "./tags";
+import { DEG_180, distance, randomElement, randomFloat, randomInt, vectorFromAngle } from "./helpers";
+import { LightningSpell, SkeletonLord, Spell } from "./objects";
+import { CORPSE, LIVING, UNDEAD } from "./tags";
 import { shop } from "./shop";
 
 // Ritual tags
@@ -17,11 +18,13 @@ const HOMING = 1 << 3;
 const WARDSTONES = 1 << 4;
 const CASTING_RATE = 1 << 5;
 const CURSE = 1 << 6;
+const FROST = 1 << 7;
 
 export let Streak: Ritual = {
   tags: NONE,
   name: "Streak",
   description: "",
+  recursive: false,
   onCast: spell => spell.addBehaviour(new HitStreak(spell)),
 };
 
@@ -261,12 +264,14 @@ export let Electrodynamics: Ritual = {
   },
 };
 
+let freezeChance = 0.1;
+
 export let Chilly: Ritual = {
-  tags: NONE,
+  tags: FROST,
   name: "Chilly",
   description: "10% chance to freeze enemies",
   onCast(spell) {
-    if (randomFloat() <= 0.1) {
+    if (randomFloat() <= freezeChance) {
       spell.emitter!.variants = [[sprites.p_ice_1, sprites.p_ice_2, sprites.p_ice_3]];
       spell.sprite = sprites.p_skull;
       spell.getBehaviour(Damaging)!.amount = 0;
@@ -311,3 +316,244 @@ export let Hardened: Ritual = {
     object.hp = object.maxHp += 1;
   }
 };
+
+// ---------------------------------------------------------------------------
+// Pineapple Arcade additions: more rituals so long endless runs keep evolving.
+// ---------------------------------------------------------------------------
+
+// A spell created by another ritual (novas, shrapnel, bone rain). It still gets
+// every ritual effect, except ones marked recursive: false (like Streak).
+function extraSpell(x: number, y: number, vx: number, vy: number) {
+  let spell = Spell();
+  spell.x = x;
+  spell.y = y;
+  spell.vx = vx;
+  spell.vy = vy;
+  game.onCast(spell, true);
+  game.spawn(spell);
+  return spell;
+}
+
+function nova(x: number, y: number, count: number, speed: number) {
+  for (let i = 0; i < count; i++) {
+    let [vx, vy] = vectorFromAngle(i / count * Math.PI * 2);
+    extraSpell(x, Math.max(y, 2), vx * speed, Math.abs(vy) * speed + 40);
+  }
+}
+
+export let Triplecast: Ritual = {
+  tags: NONE,
+  requiredTags: SPLITTING,
+  rarity: RARE,
+  name: "Triplecast",
+  description: "Cast 3 spells",
+  onActive() {
+    game.spell.shotsPerRound = Math.max(game.spell.shotsPerRound, 3);
+  },
+};
+
+export let Piercing: Ritual = {
+  tags: NONE,
+  rarity: RARE,
+  name: "Piercing",
+  description: "Spells pass through 3 enemies",
+  onCast(spell) {
+    let hits = new Set<GameObject>();
+    let base = spell.onCollision.bind(spell);
+    spell.despawnOnCollision = false;
+    spell.onCollision = target => {
+      if (hits.has(target)) return;
+      hits.add(target);
+      base(target);
+      if (hits.size >= 3) game.despawn(spell);
+    };
+  },
+};
+
+export let Martyr: Ritual = {
+  tags: NONE,
+  name: "Martyr",
+  description: "Getting hurt releases a spell nova",
+  onActive() {
+    game.player.addBehaviour().onDamage = damage => {
+      if (damage.amount > 0) {
+        let c = game.player.center();
+        nova(c.x, c.y, 8, 160);
+      }
+    };
+  },
+};
+
+export let Ossuary: Ritual = {
+  tags: NONE,
+  name: "Ossuary",
+  description: "Undead burst into bone spells on death",
+  onDeath({ object }) {
+    if (object.is(UNDEAD)) {
+      let c = object.center();
+      for (let i = 0; i < 3; i++) extraSpell(c.x, c.y + 4, 40 + randomInt(80), 120 + randomInt(60));
+    }
+  },
+};
+
+let stormTimer = 0;
+export let Storm: Ritual = {
+  tags: NONE,
+  rarity: RARE,
+  name: "Storm",
+  description: "Lightning strikes enemies every 2s",
+  onFrame(dt) {
+    if ((stormTimer += dt) < 2000) return;
+    stormTimer = 0;
+    let targets = game.objects.filter(o => o.is(LIVING) && o.x < game.stage.width);
+    if (!targets.length) return;
+    let target = randomElement(targets);
+    let bolt = LightningSpell();
+    bolt.collisionMask = LIVING;
+    bolt.x = target.x + target.sprite[2] / 2;
+    bolt.y = game.stage.ceiling - 12;
+    bolt.vy = -250;
+    game.spawn(bolt);
+  },
+};
+
+export let Gravecaller: Ritual = {
+  tags: NONE,
+  name: "Gravecaller",
+  description: "Auto-resurrect when 3+ corpses lie",
+  onFrame() {
+    if (game.ability.timer < game.ability.cooldown) return;
+    if (game.objects.filter(o => o.is(CORPSE)).length >= 3) Resurrect();
+  },
+};
+
+export let Executioner: Ritual = {
+  tags: NONE,
+  name: "Executioner",
+  description: "Spells finish enemies under 3*",
+  onCast(spell) {
+    spell.addBehaviour().onCollision = target => {
+      if (target.is(LIVING) && target.hp > 0 && target.hp <= 2 && target.mass < 1000) {
+        Damage(target, target.hp, spell);
+      }
+    };
+  },
+};
+
+export let GraveRobber: Ritual = {
+  tags: NONE,
+  name: "Grave Robber",
+  description: "Every enemy leaves a corpse",
+  onDeath({ object }) {
+    if (object.is(LIVING) && object.corpseChance > 0) object.corpseChance = 1;
+  },
+};
+
+let vampKills = 0;
+export let Vampirism: Ritual = {
+  tags: NONE,
+  name: "Vampirism",
+  description: "Heal 1* every 20 kills",
+  onDeath({ object }) {
+    if (object.is(LIVING) && ++vampKills % 20 === 0) Damage(game.player, -1);
+  },
+};
+
+export let Greed: Ritual = {
+  tags: NONE,
+  name: "Greed",
+  description: "+2$ per kill",
+  onDeath(death) {
+    if (death.object.is(LIVING)) death.souls += 2;
+  },
+};
+
+export let Overclock: Ritual = {
+  tags: CASTING_RATE,
+  name: "Overclock",
+  description: "Casts recharge 2x faster",
+  onActive() {
+    game.spell.castRechargeRate /= 2;
+  },
+};
+
+export let SecondWind: Ritual = {
+  tags: NONE,
+  name: "Second Wind",
+  description: "Resurrecting refills your casts",
+  onResurrect() {
+    game.spell.casts = game.spell.maxCasts;
+  },
+};
+
+export let BoneRain: Ritual = {
+  tags: NONE,
+  rarity: RARE,
+  name: "Bone Rain",
+  description: "Resurrecting rains spells from above",
+  onResurrect() {
+    for (let i = 0; i < 12; i++) {
+      extraSpell(40 + randomInt(game.stage.width - 60), game.stage.ceiling - 20 - randomInt(30), randomInt(30) - 15, -60);
+    }
+  },
+};
+
+export let Focus: Ritual = {
+  tags: NONE,
+  name: "Focus",
+  description: "Faster spells, +1 damage",
+  onCast(spell) {
+    spell.vx *= 1.35;
+    spell.vy *= 1.35;
+    spell.getBehaviour(Damaging)!.amount += 1;
+  },
+};
+
+export let Permafrost: Ritual = {
+  tags: NONE,
+  requiredTags: FROST,
+  name: "Permafrost",
+  description: "Freeze chance becomes 35%",
+  onActive() {
+    freezeChance = 0.35;
+  },
+};
+
+export let Plague: Ritual = {
+  tags: NONE,
+  requiredTags: CURSE,
+  name: "Plague",
+  description: "Bleeding spreads when victims die",
+  onDeath({ object }) {
+    if (!object.getBehaviour(Bleeding)) return;
+    for (let other of game.objects) {
+      if (other !== object && other.is(LIVING) && other.hp > 0 && distance(other, object) < 40) {
+        other.addBehaviour(new Bleeding(other));
+      }
+    }
+  },
+};
+
+// Stackable upgrades offered in every endless shop, so there is always something to buy.
+export let boons = { damage: 0, armor: 0, bought: {} as Record<string, number> };
+
+export let Boons: Ritual = {
+  tags: NONE,
+  name: "Boons",
+  description: "",
+  onCast(spell) {
+    if (boons.damage) spell.getBehaviour(Damaging)!.amount += boons.damage;
+  },
+  onResurrection(object) {
+    if (boons.armor) object.hp = object.maxHp += boons.armor;
+  },
+};
+
+interface Boon { name: string; description: string; base: number; max?: number; buy(): void; }
+export const BOONS: Boon[] = [
+  { name: "Empower", description: "+1 spell damage (stacks)", base: 120, buy: () => boons.damage++ },
+  { name: "Haste", description: "Casts recharge 20% faster (stacks)", base: 100, max: 8, buy: () => game.spell.castRechargeRate *= 0.8 },
+  { name: "Necromancy", description: "Resurrect recharges 20% faster", base: 100, max: 8, buy: () => game.ability.cooldown = Math.max(1500, game.ability.cooldown * 0.8) },
+  { name: "Bone Armor", description: "Undead get +1* (stacks)", base: 90, buy: () => boons.armor++ },
+  { name: "Multishot", description: "+1 spell per cast (stacks)", base: 300, max: 4, buy: () => game.spell.shotsPerRound++ },
+];

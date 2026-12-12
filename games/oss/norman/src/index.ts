@@ -6,7 +6,7 @@ import { Cast, Resurrect } from "./actions";
 import { angleBetweenPoints } from "./helpers";
 import { Player } from "./objects";
 import { isComplete, isLevelFinished, skipToLevel, updateLevel } from "./levels";
-import { Studious, Bleed, Bouncing, Tearstone, Ceiling, Drunkard, Salvage, Chilly, Hunter, Knockback, Rain, Seer, Doubleshot, Streak, Weightless, Electrodynamics, Impatience, Giants, Avarice, Hardened, Allegiance } from "./rituals";
+import { Studious, Bleed, Bouncing, Tearstone, Ceiling, Drunkard, Salvage, Chilly, Hunter, Knockback, Rain, Seer, Doubleshot, Streak, Weightless, Electrodynamics, Impatience, Giants, Avarice, Hardened, Allegiance, Triplecast, Piercing, Martyr, Ossuary, Storm, Gravecaller, Executioner, GraveRobber, Vampirism, Greed, Overclock, SecondWind, BoneRain, Focus, Permafrost, Plague, Boons } from "./rituals";
 import { buy, enterShop, selectShopIndex, shop } from "./shop";
 import { dust } from "./fx";
 import { BPM, play } from "./sounds";
@@ -122,6 +122,7 @@ function updateDialogue(dt: number) {
 }
 
 game.addRitual(Streak);
+game.addRitual(Boons);
 
 shop.rituals = [
   Bouncing,
@@ -144,6 +145,22 @@ shop.rituals = [
   Avarice,
   Hardened,
   Allegiance,
+  Triplecast,
+  Piercing,
+  Martyr,
+  Ossuary,
+  Storm,
+  Gravecaller,
+  Executioner,
+  GraveRobber,
+  Vampirism,
+  Greed,
+  Overclock,
+  SecondWind,
+  BoneRain,
+  Focus,
+  Permafrost,
+  Plague,
 ];
 
 game.dialogue = INTRO_DIALOGUE;
