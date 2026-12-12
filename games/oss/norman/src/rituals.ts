@@ -1,12 +1,13 @@
 import * as fx from "./fx";
 import * as sprites from "./sprites.json";
-import { Bleeding, Damaging, DespawnTimer, Frozen, HitStreak, LightningStrike, Seeking } from "./behaviours";
+import { Bleeding, Damaging, DespawnTimer, Frozen, HitStreak, LightningStrike, March, Seeking } from "./behaviours";
 import { Damage, Resurrect } from "./actions";
+import { screenshake } from "./renderer";
 import { tween } from "./engine";
 import { Behaviour, GameObject, RARE, Ritual } from "./game";
 import { DEG_180, distance, randomElement, randomFloat, randomInt, vectorFromAngle } from "./helpers";
-import { LightningSpell, SkeletonLord, Spell } from "./objects";
-import { CORPSE, LIVING, UNDEAD } from "./tags";
+import { LightningSpell, Skeleton, SkeletonLord, Spell } from "./objects";
+import { CORPSE, LIVING, SPELL as SPELL_TAG, UNDEAD } from "./tags";
 import { shop } from "./shop";
 
 // Ritual tags
@@ -557,3 +558,201 @@ export const BOONS: Boon[] = [
   { name: "Bone Armor", description: "Undead get +1* (stacks)", base: 90, buy: () => boons.armor++ },
   { name: "Multishot", description: "+1 spell per cast (stacks)", base: 300, max: 4, buy: () => game.spell.shotsPerRound++ },
 ];
+
+// ---- Second batch of Pineapple Arcade rituals ----
+
+function hurtNear(x: number, y: number, radius: number, amount: number, dealer?: GameObject) {
+  for (let object of [...game.objects]) {
+    if (object.is(LIVING) && object.hp > 0) {
+      let c = object.center();
+      if (Math.hypot(c.x - x, c.y - y) < radius) Damage(object, amount, dealer);
+    }
+  }
+}
+
+function boomFx(x: number, y: number, n = 12) {
+  fx.cloud({ x: x - 6, y: y - 6, w: 12, h: 12 }, [
+    [sprites.p_red_1, sprites.p_red_2, sprites.p_red_3],
+    [sprites.p_star_1, sprites.p_star_2, sprites.p_star_3],
+    [sprites.p_red_4, sprites.p_red_3],
+  ]).burst(n).remove();
+}
+
+export let Inferno: Ritual = {
+  tags: EXPLOSIVE,
+  rarity: RARE,
+  name: "Inferno",
+  description: "Spells explode on impact",
+  onCast(spell) {
+    spell.addBehaviour().onCollision = target => {
+      let c = target.center();
+      boomFx(c.x, c.y);
+      hurtNear(c.x, c.y, 22, 1, spell);
+    };
+  },
+};
+
+export let Ricochet: Ritual = {
+  tags: NONE,
+  rarity: RARE,
+  name: "Ricochet",
+  description: "Hits chain to another enemy",
+  recursive: false,
+  onCast(spell) {
+    spell.addBehaviour().onCollision = target => {
+      let c = target.center(), best: GameObject | undefined, bd = 120;
+      for (let o of game.objects) {
+        if (o !== target && o.is(LIVING) && o.hp > 0) {
+          let d = distance(o, target);
+          if (d < bd) { bd = d; best = o; }
+        }
+      }
+      if (best) {
+        let b = best.center(), m = Math.hypot(b.x - c.x, b.y - c.y) || 1;
+        extraSpell(c.x, c.y + 6, (b.x - c.x) / m * 220, (b.y - c.y) / m * 220 + 30);
+      }
+    };
+  },
+};
+
+export let SoulSiphon: Ritual = {
+  tags: NONE,
+  name: "Soul Siphon",
+  description: "Kills have 25% chance to refund a cast",
+  onDeath({ object }) {
+    if (object.is(LIVING) && randomFloat() < 0.25) {
+      game.spell.casts = Math.min(game.spell.maxCasts, game.spell.casts + 1);
+    }
+  },
+};
+
+export let Haunt: Ritual = {
+  tags: NONE,
+  name: "Haunt",
+  description: "15% of kills rise as skeletons",
+  onDeath({ object }) {
+    if (object.is(LIVING) && object.mass < 1000 && randomFloat() < 0.15) {
+      let unit = Skeleton();
+      game.spawn(unit, object.x, 0);
+      fx.resurrect(unit).burst(8).remove();
+    }
+  },
+};
+
+export let BoneWall: Ritual = {
+  tags: NONE,
+  name: "Bone Wall",
+  description: "Resurrecting raises a bone wall",
+  onResurrect() {
+    let wall = SkeletonLord();
+    wall.behaviours = wall.behaviours.filter(b => !(b instanceof March));
+    wall.hp = wall.maxHp = 6;
+    wall.addBehaviour(new DespawnTimer(wall, 15000));
+    game.spawn(wall, 50 + randomInt(30), 0);
+  },
+};
+
+export let FrostNova: Ritual = {
+  tags: NONE,
+  requiredTags: FROST,
+  name: "Frost Nova",
+  description: "Resurrecting freezes every enemy",
+  onResurrect() {
+    for (let o of game.objects) {
+      if (o.is(LIVING) && o.mass < 1000) {
+        o.addBehaviour(new Frozen(o), 0);
+        fx.cloud(o.bounds(), [[sprites.p_ice_1, sprites.p_ice_2, sprites.p_ice_3]]).burst(5).remove();
+      }
+    }
+  },
+};
+
+let meteorCasts = 0;
+export let Meteor: Ritual = {
+  tags: NONE,
+  rarity: RARE,
+  name: "Meteor",
+  description: "Every 5th cast drops a meteor",
+  recursive: false,
+  onCast() {
+    if (++meteorCasts % 5) return;
+    let targets = game.objects.filter(o => o.is(LIVING) && o.x < game.stage.width);
+    let x = targets.length ? randomElement(targets).x : 150 + randomInt(150);
+    let rock = Spell();
+    rock.sprite = sprites.p_red_skull;
+    rock.collisionMask = LIVING;
+    rock.vx = -20;
+    rock.vy = -260;
+    rock.getBehaviour(Damaging)!.amount = 5;
+    let blast = () => { let c = rock.center(); boomFx(c.x, c.y, 30); hurtNear(c.x, c.y, 40, 3, rock); screenshake(150); };
+    rock.addBehaviour().onCollision = blast;
+    rock.addBehaviour().onBounce = blast;
+    game.spawn(rock, x + 10, game.stage.ceiling - 10);
+  },
+};
+
+class Hexed extends Behaviour {
+  sprite = sprites.status_bleeding;
+  onDamage(damage: { amount: number }) {
+    if (damage.amount > 0) damage.amount += 1;
+  }
+}
+
+export let Hex: Ritual = {
+  tags: CURSE,
+  name: "Hex",
+  description: "Hit enemies take +1 damage forever",
+  onCast(spell) {
+    spell.addBehaviour().onCollision = target => {
+      if (target.is(LIVING)) target.addBehaviour(new Hexed(target));
+    };
+  },
+};
+
+let shieldKills = 0, shieldReady = false;
+export let SoulShield: Ritual = {
+  tags: NONE,
+  name: "Soul Shield",
+  description: "Every 15 kills, block the next hit",
+  onActive() {
+    game.player.addBehaviour().onDamage = damage => {
+      if (shieldReady && damage.amount > 0) {
+        damage.amount = 0;
+        shieldReady = false;
+        fx.cloud(game.player.bounds(), [[sprites.p_star_1, sprites.p_star_2, sprites.p_star_3]]).burst(15).remove();
+      }
+    };
+  },
+  onDeath({ object }) {
+    if (object.is(LIVING) && ++shieldKills % 15 === 0) shieldReady = true;
+  },
+};
+
+export let Boomerang: Ritual = {
+  tags: NONE,
+  name: "Boomerang",
+  description: "Missed spells fly back for another go",
+  onCast(spell) {
+    let back = false;
+    spell.addBehaviour().onBounce = () => {
+      if (back) return;
+      back = true;
+      spell.despawnOnBounce = false;
+      spell.vx = -Math.abs(spell.vx) * 0.8 - 40;
+      spell.vy = 140;
+      setTimeout(() => game.despawn(spell), 2500);
+    };
+  },
+};
+
+export let Overkill: Ritual = {
+  tags: NONE,
+  name: "Overkill",
+  description: "Leftover damage from kills splashes",
+  onDeath({ object, killer }) {
+    if (killer && killer.is(SPELL_TAG) && object.is(LIVING)) {
+      let c = object.center();
+      hurtNear(c.x, c.y, 26, 1, killer);
+    }
+  },
+};

@@ -385,3 +385,172 @@ export function Portal() {
 
   return unit;
 }
+
+// ---------------------------------------------------------------------------
+// Pineapple Arcade additions: new enemy types.
+// ---------------------------------------------------------------------------
+
+// Hostile projectile that only hurts the undead (skeletons and Norman).
+function HexOrb(vx: number, vy: number, mass: number) {
+  let orb = RoyalGuardOrb();
+  orb.collisionMask = UNDEAD;
+  orb.vx = vx;
+  orb.vy = vy;
+  orb.mass = mass;
+  return orb;
+}
+
+// Explodes when killed, hurting nearby undead (including Norman).
+export function Bomber() {
+  let unit = Villager();
+  unit.sprite = sprites.bomber;
+  unit.hp = unit.maxHp = 2;
+  unit.updateSpeed = 500;
+  unit.souls = 10;
+  unit.addBehaviour().onDeath = () => {
+    let c = unit.center();
+    fx.cloud(unit.bounds(), [
+      [sprites.p_red_1, sprites.p_red_2, sprites.p_red_3],
+      [sprites.p_red_4, sprites.p_red_3],
+      [sprites.p_star_1, sprites.p_star_2],
+    ]).burst(25).remove();
+    for (let object of [...game.objects]) {
+      if (object.is(UNDEAD) && object.hp > 0 && Math.hypot(object.center().x - c.x, object.center().y - c.y) < 30) {
+        Damage(object, 2, unit);
+      }
+    }
+  };
+  return unit;
+}
+
+// Fast and fragile.
+export function Scout() {
+  let unit = Villager();
+  unit.sprite = sprites.scout;
+  unit.updateSpeed = 250;
+  unit.souls = 3;
+  unit.corpseChance = 0.5;
+  return unit;
+}
+
+// Eats corpses it walks over, growing tougher with each one.
+export function Gravedigger() {
+  let unit = Villager();
+  unit.sprite = sprites.gravedigger;
+  unit.hp = unit.maxHp = 3;
+  unit.updateSpeed = 700;
+  unit.souls = 15;
+  unit.addBehaviour().onUpdate = () => {
+    for (let corpse of game.objects) {
+      if (corpse.is(CORPSE) && Math.abs(corpse.x - unit.x) < 18) {
+        game.despawn(corpse);
+        unit.hp = unit.maxHp += 1;
+        fx.bones().extend(corpse.center()).burst(4).remove();
+        break;
+      }
+    }
+  };
+  return unit;
+}
+
+// Every few steps, blesses the closest allies with a short shield.
+export function Cleric() {
+  let unit = Villager();
+  unit.sprite = sprites.cleric;
+  unit.hp = unit.maxHp = 4;
+  unit.updateSpeed = 700;
+  unit.souls = 20;
+  let bless = new Behaviour(unit);
+  bless.turns = 4;
+  bless.onUpdate = () => {
+    let allies = game.objects
+      .filter(o => o !== unit && o.is(LIVING) && o.mass < 1000)
+      .sort((a, b) => Math.abs(a.x - unit.x) - Math.abs(b.x - unit.x))
+      .slice(0, 3);
+    for (let ally of allies) {
+      let shield = new Invulnerable(ally);
+      if (ally.getBehaviour(Invulnerable)) continue;
+      ally.addBehaviour(shield);
+      setTimeout(() => ally.removeBehaviour(shield), 2500);
+      fx.cloud(ally.bounds(), [[sprites.p_star_1, sprites.p_star_2, sprites.p_star_3]]).burst(6).remove();
+    }
+  };
+  unit.addBehaviour(bless);
+  return unit;
+}
+
+// Hurls holy orbs at the undead from range.
+export function Exorcist() {
+  let unit = Villager();
+  unit.sprite = sprites.exorcist;
+  unit.hp = unit.maxHp = 6;
+  unit.updateSpeed = 800;
+  unit.souls = 25;
+  let shoot = new Behaviour(unit);
+  shoot.turns = 3;
+  shoot.onUpdate = () => {
+    if (unit.x > game.stage.width - 20) return;
+    let orb = HexOrb(-110 - randomInt(40), 60 + randomInt(40), 60);
+    game.spawn(orb, unit.x - orb.sprite[2] - 1, unit.y + 8);
+  };
+  unit.addBehaviour(shoot);
+  return unit;
+}
+
+// Flies over your skeletons dropping hexes, then dives at Norman.
+export function Witch() {
+  let unit = Villager();
+  unit.sprite = sprites.witch;
+  unit.behaviours = [];
+  unit.hp = unit.maxHp = 4;
+  unit.souls = 20;
+  unit.mass = 0;
+  unit.friction = 0;
+  unit.bounce = 0;
+  unit.corpseChance = 0.5;
+  unit.y = 50 + randomInt(30);
+  unit.vx = -14;
+  let t = 0, drop = 0, diving = false;
+  unit.addBehaviour().onFrame = dt => {
+    t += dt;
+    if (!diving) {
+      unit.vy = Math.sin(t / 300) * 8;
+      if (unit.x < 30) { diving = true; unit.vy = -90; unit.vx = -4; }
+      if ((drop += dt) > 2500 && unit.x < game.stage.width - 10) {
+        drop = 0;
+        game.spawn(HexOrb(0, 0, 100), unit.x + 4, unit.y - 4);
+      }
+    }
+  };
+  return unit;
+}
+
+// Huge, slow and splits into two bandits when it falls.
+export function Ogre() {
+  let unit = Villager();
+  unit.sprite = sprites.ogre;
+  unit.hp = unit.maxHp = 20;
+  unit.updateSpeed = 1400;
+  unit.souls = 40;
+  unit.addBehaviour().onDeath = () => {
+    for (let i = 0; i < 2; i++) {
+      let bandit = Bandit();
+      game.spawn(bandit, unit.x + i * 10, 0);
+    }
+  };
+  return unit;
+}
+
+// Stone giant: takes at most 2 damage per hit and can't be frozen or knocked back.
+export function Golem() {
+  let unit = Villager();
+  unit.sprite = sprites.golem;
+  unit.hp = unit.maxHp = 40;
+  unit.updateSpeed = 2200;
+  unit.souls = 60;
+  unit.mass = 1000;
+  unit.addBehaviour().onDamage = dmg => {
+    if (dmg.amount > 2) dmg.amount = 2;
+  };
+  return unit;
+}

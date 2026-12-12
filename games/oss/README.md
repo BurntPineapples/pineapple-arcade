@@ -39,4 +39,4 @@ Each folder is an unmodified-in-spirit copy of a permissively licensed open-sour
 - **The Last Spartan** by Michael Ferron (MIT): https://github.com/ferronsays/js13k-TheLastSpartan
 - **Submersible Warship 2063** by Jerome Lecomte (MIT): https://github.com/herebefrogs/submersible-warship-2063
 
-Norman the Necromancer here is modified: Act II (levels 11-20), an endless mode with a shop every 3 waves, 16 extra rituals and stackable endless upgrades. Modified source is in games/oss/norman/src.
+Norman the Necromancer here is modified: Act II (levels 11-20), an endless mode with a shop every 3 waves, 27 extra rituals, 8 new enemy types (recoloured from the original sprite sheet) and stackable endless upgrades. Modified source is in games/oss/norman/src.
